@@ -804,6 +804,49 @@ describe("XRPC Service Proxying", () => {
 			expect(data).toEqual({ chat: true });
 		});
 
+		it("never downgrades a rejected credential to anonymous access", async () => {
+			const remote = vi.fn(async () => Response.json({}));
+			vi.stubGlobal("fetch", remote);
+			for (const authorization of [
+				"Bearer not-a-session",
+				"DPoP invalid",
+				"Basic invalid",
+			]) {
+				const response = await worker.fetch(
+					new Request("https://pds.test/xrpc/app.bsky.feed.getTimeline", {
+						headers: { authorization },
+					}),
+					env,
+				);
+				expect(response.status).toBe(401);
+			}
+			expect(remote).not.toHaveBeenCalled();
+		});
+		it("uses only scoped service headers and stops before a redirect", async () => {
+			const remote = vi.fn(async (_url: string, init?: RequestInit) => {
+				const sent = new Headers(init?.headers);
+				expect(sent.has("dpop")).toBe(false);
+				expect(sent.has("cookie")).toBe(false);
+				expect(sent.has("x-private")).toBe(false);
+				expect(sent.get("authorization")).toMatch(/^Bearer /);
+				expect(init?.redirect).toBe("manual");
+				return Response.redirect("https://elsewhere.example/", 307);
+			});
+			vi.stubGlobal("fetch", remote);
+			const response = await worker.fetch(
+				new Request("https://pds.test/xrpc/app.bsky.feed.getTimeline", {
+					headers: {
+						Authorization: `Bearer ${authToken}`,
+						Cookie: "session=test",
+						"X-Private": "internal",
+					},
+				}),
+				env,
+			);
+			expect(response.status).toBe(502);
+			expect(response.headers.has("location")).toBe(false);
+			expect(remote).toHaveBeenCalledTimes(1);
+		});
 		it("should forward Authorization header as service JWT", async () => {
 			let capturedAuthHeader: string | null = null;
 

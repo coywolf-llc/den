@@ -186,7 +186,7 @@ export async function handleXrpcProxy(
 	const serviceLxm = serviceAuthOverride?.lxm ?? lxm;
 
 	// Verify auth and create service JWT for target service
-	let headers: Record<string, string> = {};
+	const headers = new Headers();
 	const auth = c.req.header("Authorization");
 	let userDid: string | undefined;
 
@@ -224,7 +224,7 @@ export async function handleXrpcProxy(
 				}
 			}
 		} catch {
-			// DPoP verification failed - continue without auth
+			// The common credential check below refuses failed verification.
 		}
 	} else if (auth?.startsWith("Bearer ")) {
 		const token = auth.slice(7);
@@ -257,10 +257,20 @@ export async function handleXrpcProxy(
 					400,
 				);
 			}
-			// Other token verification errors - continue without auth
+			// Other token verification failures are refused below.
 		}
 	}
 
+	// Separate anonymous public traffic from requests presented on behalf of a member.
+	if (
+		(auth !== undefined || c.req.raw.headers.has("DPoP")) &&
+		userDid !== c.env.DID
+	) {
+		return c.json(
+			{ error: "InvalidToken", message: "Invalid account authorization" },
+			401,
+		);
+	}
 	// Create service JWT if user is authenticated
 	if (userDid) {
 		try {
@@ -271,41 +281,32 @@ export async function handleXrpcProxy(
 				lxm: serviceLxm,
 				keypair,
 			});
-			headers["Authorization"] = `Bearer ${serviceJwt}`;
+			headers.set("Authorization", `Bearer ${serviceJwt}`);
 		} catch {
-			// Service JWT creation failed - forward without auth
+			return c.json(
+				{
+					error: "ServiceUnavailable",
+					message: "Could not authorize service request",
+				},
+				502,
+			);
 		}
 	}
-
-	// Forward request with potentially replaced auth header
-	// Use Headers object for case-insensitive handling
-	const forwardHeaders = new Headers(c.req.raw.headers);
-
-	// Remove headers that shouldn't be forwarded (security/privacy)
-	const headersToRemove = [
-		"authorization", // Replaced with service JWT
-		"atproto-proxy", // Internal routing header
-		"host", // Will be set by fetch
-		"connection", // Connection-specific
-		"cookie", // Privacy - don't leak cookies
-		"x-forwarded-for", // Don't leak client IP
-		"x-real-ip", // Don't leak client IP
-		"x-forwarded-proto", // Internal
-		"x-forwarded-host", // Internal
-	];
-
-	for (const header of headersToRemove) {
-		forwardHeaders.delete(header);
+	// Build a fresh request. Member credentials and ambient browser headers
+	// belong to this origin. No redirects with an outbound service credential.
+	for (const name of [
+		"accept",
+		"accept-language",
+		"content-type",
+		"atproto-accept-labelers",
+	]) {
+		const value = c.req.header(name);
+		if (value !== undefined) headers.set(name, value);
 	}
-
-	// Add service auth if we have it
-	if (headers["Authorization"]) {
-		forwardHeaders.set("Authorization", headers["Authorization"]);
-	}
-
 	const reqInit: RequestInit = {
 		method: c.req.method,
-		headers: forwardHeaders,
+		headers,
+		redirect: "manual",
 	};
 
 	// Include body for non-GET requests
@@ -313,7 +314,19 @@ export async function handleXrpcProxy(
 		reqInit.body = c.req.raw.body;
 	}
 
-	return fetch(targetUrl.toString(), reqInit);
+	const response = await fetch(targetUrl.toString(), reqInit);
+	if (
+		response.status >= 300 &&
+		response.status < 400 &&
+		response.status !== 304
+	) {
+		await response.body?.cancel();
+		return c.json(
+			{ error: "InvalidResponse", message: "Unexpected service redirect" },
+			502,
+		);
+	}
+	return response;
 }
 
 interface LocalFeedRepository {
