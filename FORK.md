@@ -32,6 +32,7 @@ Den is a fork of [Cirrus](https://github.com/ascorbic/cirrus), a personal data s
 | Single decision per authorization request | `8067bd7` | Tested in Den |
 | Interrupted subscription and bounded live delivery | `2eb7c00` | [PR 8](https://github.com/coywolf-llc/den/pull/8) |
 | Permission cache refresh per account | `17db69f` | [Local comparison](plans/in-progress/den-maintenance.md#permission-refresh--2026-12-21-utc) |
+| Relay checks per PDS host | [Relay](packages/pds/src/relay.ts) | [Local comparison](plans/in-progress/den-maintenance.md#relay-checks--2026-12-21-utc) |
 
 [Merge rehearsal and outstanding coverage](plans/in-progress/den-maintenance.md). The tested code at `195d134` was seven commits ahead of `758b7bd`. Its rebuilt PDS entry has SHA-256 `7ed113a089f0c2f9c1c053ab314ee9235db6fc8706ceae301f75711b75e3c86e`.
 

@@ -54,6 +54,60 @@ describe("pokeRelaysIfUnheard", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
+	it("gives each PDS hostname an independent check and crawl interval", async () => {
+		const requests: string[] = [];
+		vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+			requests.push(JSON.parse(init.body as string).hostname);
+			return new Response(null, { status: 200 });
+		});
+		const a = { ...env, PDS_HOSTNAME: "a.example" };
+		const b = { ...env, PDS_HOSTNAME: "b.example" };
+		const now = Date.now();
+		const time = vi.spyOn(Date, "now").mockReturnValue(now);
+		try {
+			await Promise.all([
+				pokeRelaysIfUnheard(a, fakeAccountDO(0)),
+				pokeRelaysIfUnheard(b, fakeAccountDO(0)),
+			]);
+			expect(requests.sort()).toEqual(["a.example", "b.example"]);
+			expect(pokeRelaysIfUnheard({ ...a }, fakeAccountDO(0))).toBeUndefined();
+
+			// Subscriber checks can resume after five minutes, but a second
+			// crawl request for either host still has to wait a full hour.
+			time.mockReturnValue(now + 5 * 60_000);
+			const check = pokeRelaysIfUnheard(a, fakeAccountDO(0));
+			expect(check).toBeDefined();
+			await check;
+			await pokeRelaysIfUnheard(b, fakeAccountDO(0));
+			expect(requests).toHaveLength(2);
+			time.mockReturnValue(now + 60 * 60_000);
+			await pokeRelaysIfUnheard(b, fakeAccountDO(0));
+			await pokeRelaysIfUnheard(a, fakeAccountDO(0));
+			expect(requests.slice(2)).toEqual(["b.example", "a.example"]);
+		} finally {
+			time.mockRestore();
+		}
+	});
+
+	it("checks an idle host even if a neighbor has a subscriber", async () => {
+		const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
+		vi.stubGlobal("fetch", fetchMock);
+		await pokeRelaysIfUnheard(
+			{ ...env, PDS_HOSTNAME: "busy.example" },
+			fakeAccountDO(1),
+		);
+		await pokeRelaysIfUnheard(
+			{ ...env, PDS_HOSTNAME: "idle.example" },
+			fakeAccountDO(0),
+		);
+		expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+			expect.any(String),
+			expect.objectContaining({
+				body: JSON.stringify({ hostname: "idle.example" }),
+			}),
+		);
+	});
+
 	it("rate-limits the subscriber check", async () => {
 		const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
 		vi.stubGlobal("fetch", fetchMock);
