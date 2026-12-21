@@ -888,3 +888,21 @@ it("completes a peer close without sending reserved codes or repeating a closed 
 		expect(sent).toEqual([1000, 1001]);
 	});
 });
+
+it("excludes empty legacy identity rows before the backfill limit", async () => {
+	const stub = env.ACCOUNT.get(env.ACCOUNT.idFromName("account"));
+	await runInDurableObject(
+		stub,
+		async (instance: AccountDurableObject, state) => {
+			await instance.getStorage();
+			const seq = (instance as any).sequencer;
+			const before = seq.getLatestSeq();
+			state.storage.sql.exec(
+				"INSERT INTO firehose_events(event_type,payload) VALUES ('identity',X''),('identity',X'')",
+			);
+			const next = await seq.sequenceAccount({ did: env.DID, active: true });
+			const page = await seq.getEventsSince(before, 1);
+			expect(page.map((row: SeqAccountEvent) => row.seq)).toEqual([next.seq]);
+		},
+	);
+});
