@@ -6,8 +6,7 @@ export type { PDSEnv, DataLocation } from "./types";
 import { Hono } from "hono";
 import { recoverRelay } from "./relay";
 import { cors } from "hono/cors";
-import { env as _env } from "cloudflare:workers";
-import { Secp256k1Keypair } from "@atproto/crypto";
+import { getSigningKeypair } from "./service-auth";
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { requireAuth } from "./middleware/auth";
 import { DidResolver } from "./did-resolver";
@@ -39,10 +38,7 @@ import type { PDSEnv } from "./types";
 
 import { version } from "../package.json" with { type: "json" };
 
-// Cast env to PDSEnv for type safety
-const env = _env as PDSEnv;
-
-// Validate required environment variables at module load
+// The caller supplies the resolved account on each dispatch.
 const required = [
 	"DID",
 	"HANDLE",
@@ -54,36 +50,28 @@ const required = [
 	"PASSWORD_HASH",
 ] as const;
 
-for (const key of required) {
-	if (!env[key]) {
-		throw new Error(`Missing required environment variable: ${key}`);
-	}
-}
-
-// Validate DID and handle formats
-if (!isDid(env.DID)) {
-	throw new Error(`Invalid DID format: ${env.DID}`);
-}
-if (!isHandle(env.HANDLE)) {
-	throw new Error(`Invalid handle format: ${env.HANDLE}`);
-}
-
 const didResolver = new DidResolver({
 	didCache: new WorkersDidCache(),
 	timeout: 3000, // 3 second timeout for DID resolution
 	plcUrl: "https://plc.directory",
 });
 
-// Lazy-loaded keypair for service auth
-let keypairPromise: Promise<Secp256k1Keypair> | null = null;
-function getKeypair(): Promise<Secp256k1Keypair> {
-	if (!keypairPromise) {
-		keypairPromise = Secp256k1Keypair.import(env.SIGNING_KEY);
-	}
-	return keypairPromise;
-}
-
 const app = new Hono<{ Bindings: PDSEnv }>();
+
+app.use("*", async (c, next) => {
+	const env = c.env;
+	if (
+		required.some((key) => typeof env?.[key] !== "string" || !env[key]) ||
+		!isDid(env.DID) ||
+		!isHandle(env.HANDLE)
+	) {
+		return c.json(
+			{ error: "ServiceUnavailable", message: "Invalid account configuration" },
+			503,
+		);
+	}
+	return next();
+});
 
 // CORS middleware for all routes
 app.use(
@@ -578,51 +566,41 @@ app.post("/passkey/delete", requireAuth, async (c) => {
 const oauthApp = createOAuthApp(getAccountDO);
 app.route("/", oauthApp);
 
-// Atproto spaces (alpha). When the flag is off none of the space or
-// memberspace routes are registered, so they fall through to the proxy
-// like any unknown method, and the DID document says nothing about spaces.
-//
-// The bindings check must not throw: deploy-time startup validation
-// evaluates this scope with vars visible but Durable Object bindings not
-// yet materialized, and a real misconfiguration should degrade spaces to
-// 503s rather than fail worker startup.
-if (env.SPACES_ENABLED === "true") {
-	if (env.SPACES && env.SPACES_INDEX) {
-		app.route(
-			"/",
-			createSpacesApp({
-				env,
-				didResolver,
-				getKeypair,
-				isAccountActive: () => getAccountDO(env).repo().getActive(),
-			}),
-		);
-	} else {
-		console.error(
-			"SPACES_ENABLED is set but the SPACES / SPACES_INDEX Durable Object bindings are missing. Space endpoints will return 503.",
-		);
-		app.route("/", createSpacesUnavailableApp());
-	}
-}
-// The operator-only admin surface (spaces status and reset) mounts
-// whenever the bindings exist, so `pds spaces reset` still works with the
-// flag off or the space DOs in their schema-refusing state.
-if (env.SPACES && env.SPACES_INDEX) {
-	app.route(
-		"/",
-		createSpacesAdminApp({
-			env,
-			didResolver,
-			getKeypair,
-			isAccountActive: () => getAccountDO(env).repo().getActive(),
-		}),
-	);
-}
+// Space adapters capture their operator and bindings. Build them only for
+// matching methods and discard them at the end of the request.
+app.all("/xrpc/:method", (c, next) => {
+	const method = c.req.param("method");
+	const env = c.env;
+	const admin =
+		method === "gg.mk.experimental.getSpacesStatus" ||
+		method === "gg.mk.experimental.spacesReset";
+	const space =
+		method.startsWith("com.atproto.space.") ||
+		method.startsWith("com.atproto.memberspace.");
+	if (!admin && !(space && env.SPACES_ENABLED === "true")) return next();
+
+	const bound = env.SPACES && env.SPACES_INDEX;
+	// Operator status and reset remain available with the feature disabled.
+	if (admin && !bound) return next();
+	const deps = {
+		env,
+		didResolver,
+		getKeypair: () => getSigningKeypair(env),
+		isAccountActive: () => getAccountDO(env).repo().getActive(),
+	};
+	const routes = admin
+		? createSpacesAdminApp(deps)
+		: bound
+			? createSpacesApp(deps)
+			: createSpacesUnavailableApp();
+	routes.notFound(() => handleXrpcProxy(c, didResolver));
+	return routes.fetch(c.req.raw, env, c.executionCtx);
+});
 
 // getFeed is proxied to the AppView but the service-auth JWT must be addressed
 // to the feed generator, so it needs special handling ahead of the catch-all.
 app.get("/xrpc/app.bsky.feed.getFeed", (c) =>
-	handleGetFeedProxy(c, didResolver, getKeypair, async (collection, rkey) => {
+	handleGetFeedProxy(c, didResolver, async (collection, rkey) => {
 		const result = await getAccountDO(c.env).repo().getRecord(collection, rkey);
 		return result?.record;
 	}),
@@ -631,11 +609,11 @@ app.get("/xrpc/app.bsky.feed.getFeed", (c) =>
 // createReport routes to a moderation labeler, not the AppView. Clients can
 // override the labeler with the atproto-proxy header.
 app.post("/xrpc/com.atproto.moderation.createReport", (c) =>
-	handleCreateReportProxy(c, didResolver, getKeypair),
+	handleCreateReportProxy(c, didResolver),
 );
 
 // Proxy unhandled XRPC requests to services specified via atproto-proxy header
 // or fall back to Bluesky services for backward compatibility
-app.all("/xrpc/*", (c) => handleXrpcProxy(c, didResolver, getKeypair));
+app.all("/xrpc/*", (c) => handleXrpcProxy(c, didResolver));
 
 export default app;

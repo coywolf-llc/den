@@ -7,12 +7,11 @@ import type { Context } from "hono";
 import { DidResolver } from "./did-resolver";
 import { getAtprotoServiceEndpoint } from "@atcute/identity";
 import { isDid, parseResourceUri } from "@atcute/lexicons/syntax";
-import { createServiceJwt } from "./service-auth";
+import { createServiceJwt, getSigningKeypair } from "./service-auth";
 import { ScopeMissingError, permissionsFor } from "@getcirrus/oauth-provider";
 import { verifyAccessToken, TokenExpiredError } from "./session";
 import { getProvider } from "./oauth";
 import type { PDSEnv } from "./types";
-import type { Secp256k1Keypair } from "@atproto/crypto";
 
 const BLUESKY_MOD_SERVICE_DID = "did:plc:ar7c4by46qjdydhdevvrndac";
 
@@ -65,7 +64,6 @@ export interface DefaultRoute {
 export async function handleXrpcProxy(
 	c: Context<{ Bindings: PDSEnv }>,
 	didResolver: DidResolver,
-	getKeypair: () => Promise<Secp256k1Keypair>,
 	serviceAuthOverride?: ServiceAuthOverride,
 	defaultRoute?: DefaultRoute,
 ): Promise<Response> {
@@ -274,7 +272,7 @@ export async function handleXrpcProxy(
 	// Create service JWT if user is authenticated
 	if (userDid) {
 		try {
-			const keypair = await getKeypair();
+			const keypair = await getSigningKeypair(c.env);
 			const serviceJwt = await createServiceJwt({
 				iss: userDid,
 				aud: serviceAud,
@@ -406,7 +404,6 @@ async function resolveFeedGenDid(
 export async function handleGetFeedProxy(
 	c: Context<{ Bindings: PDSEnv }>,
 	didResolver: DidResolver,
-	getKeypair: () => Promise<Secp256k1Keypair>,
 	getLocalRecord?: LocalFeedRepository["getRecord"],
 ): Promise<Response> {
 	const feed = c.req.query("feed");
@@ -429,7 +426,7 @@ export async function handleGetFeedProxy(
 		}
 	}
 
-	return handleXrpcProxy(c, didResolver, getKeypair, override);
+	return handleXrpcProxy(c, didResolver, override);
 }
 
 /**
@@ -444,13 +441,12 @@ export async function handleGetFeedProxy(
 export async function handleCreateReportProxy(
 	c: Context<{ Bindings: PDSEnv }>,
 	didResolver: DidResolver,
-	getKeypair: () => Promise<Secp256k1Keypair>,
 ): Promise<Response> {
 	if (c.req.header("atproto-proxy")) {
-		return handleXrpcProxy(c, didResolver, getKeypair);
+		return handleXrpcProxy(c, didResolver);
 	}
 
-	return handleXrpcProxy(c, didResolver, getKeypair, undefined, {
+	return handleXrpcProxy(c, didResolver, undefined, {
 		proxyDid: BLUESKY_MOD_SERVICE_DID,
 		serviceId: "atproto_labeler",
 	});

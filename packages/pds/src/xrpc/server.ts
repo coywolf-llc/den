@@ -428,16 +428,23 @@ export async function getServiceAuth(
 		);
 	}
 
-	// Create service JWT for the requested audience
-	const keypair = await getSigningKeypair(c.env.SIGNING_KEY);
-	const token = await createServiceJwt({
-		iss: c.env.DID,
-		aud,
-		lxm,
-		keypair,
-	});
-
-	return c.json({ token });
+	try {
+		const token = await createServiceJwt({
+			iss: c.env.DID,
+			aud,
+			lxm,
+			keypair: await getSigningKeypair(c.env),
+		});
+		return c.json({ token });
+	} catch {
+		return c.json(
+			{
+				error: "ServiceUnavailable",
+				message: "Could not authorize service request",
+			},
+			502,
+		);
+	}
 }
 
 /**
