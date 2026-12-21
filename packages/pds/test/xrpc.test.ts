@@ -324,6 +324,38 @@ describe("XRPC Endpoints", () => {
 	});
 
 	describe("Repository Operations", () => {
+		it("describes the current handle and DID with the same service, and refuses unknown handles", async () => {
+			const describe = (value: string) =>
+				worker.fetch(
+					new Request(
+						"http://pds.test/xrpc/com.atproto.repo.describeRepo?repo=" +
+							encodeURIComponent(value),
+					),
+					env,
+				);
+			const byId = await describe(env.DID);
+			const byName = await describe(env.HANDLE);
+			expect(byName.status).toBe(200);
+			const data = await byName.json();
+			expect(data).toEqual(await byId.json());
+			expect(data).toMatchObject({
+				handle: env.HANDLE,
+				did: env.DID,
+				didDoc: {
+					id: env.DID,
+					alsoKnownAs: [`at://${env.HANDLE}`],
+					service: [
+						{
+							id: "#atproto_pds",
+							type: "AtprotoPersonalDataServer",
+							serviceEndpoint: `https://${env.PDS_HOSTNAME}`,
+						},
+					],
+				},
+			});
+			expect((await describe("elsewhere.example")).status).toBe(404);
+			expect((await describe("bad identifier")).status).toBe(400);
+		});
 		it("should describe repo", async () => {
 			const response = await worker.fetch(
 				new Request(

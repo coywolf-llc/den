@@ -246,7 +246,12 @@ app.get("/xrpc/com.atproto.sync.subscribeRepos", async (c) => {
 // Repository operations - handle local repo directly, proxy foreign DIDs to AppView
 app.use("/xrpc/com.atproto.repo.describeRepo", async (c, next) => {
 	const requestedRepo = c.req.query("repo");
-	if (!requestedRepo || requestedRepo === c.env.DID) {
+	// Resolve handles against the current account, including a stored handle change.
+	if (
+		!requestedRepo ||
+		!requestedRepo.startsWith("did:") ||
+		requestedRepo === c.env.DID
+	) {
 		return repo.describeRepo(c, getAccountDO(c.env));
 	}
 	await next();

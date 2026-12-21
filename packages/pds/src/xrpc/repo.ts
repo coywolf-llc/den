@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { isCid, isDid } from "@atcute/lexicons/syntax";
+import { isCid, isDid, isHandle } from "@atcute/lexicons/syntax";
 import { now as tidNow } from "@atcute/tid";
 import { AccountDurableObject } from "../account-do.js";
 import type { AppEnv, AuthedAppEnv } from "../types.js";
@@ -14,7 +14,7 @@ import { BlobStore, extractJsonBlobCids } from "../repo/blobs.js";
 import { buildScopeChecker, requireScope } from "../middleware/auth.js";
 import { pokeRelaysIfUnheard } from "../relay.js";
 import { promoteUploadedSpaceBlob } from "../spaces.js";
-import { getHandle } from "./identity.js";
+import { buildDidDocument, getHandle } from "./identity.js";
 
 /**
  * Promote any staged blobs referenced by the given records to their public
@@ -134,15 +134,14 @@ export async function describeRepo(
 		);
 	}
 
-	// Validate DID format
-	if (!isDid(repo)) {
+	const did = isDid(repo);
+	if (!did && !isHandle(repo))
 		return c.json(
-			{ error: "InvalidRequest", message: "Invalid DID format" },
+			{ error: "InvalidRequest", message: "Expected a DID or handle" },
 			400,
 		);
-	}
-
-	if (repo !== c.env.DID) {
+	const handle = await getHandle(c.env, accountDO);
+	if (did ? repo !== c.env.DID : repo.toLowerCase() !== handle.toLowerCase()) {
 		return c.json(
 			{
 				error: "RepoNotFound",
@@ -153,24 +152,11 @@ export async function describeRepo(
 	}
 
 	const data = await accountDO.repo().describeRepo();
-	const handle = await getHandle(c.env, accountDO);
 
 	return c.json({
 		did: c.env.DID,
 		handle,
-		didDoc: {
-			"@context": ["https://www.w3.org/ns/did/v1"],
-			id: c.env.DID,
-			alsoKnownAs: [`at://${handle}`],
-			verificationMethod: [
-				{
-					id: `${c.env.DID}#atproto`,
-					type: "Multikey",
-					controller: c.env.DID,
-					publicKeyMultibase: c.env.SIGNING_KEY_PUBLIC,
-				},
-			],
-		},
+		didDoc: buildDidDocument(c.env, handle),
 		collections: data.collections,
 		handleIsCorrect: true,
 	});
