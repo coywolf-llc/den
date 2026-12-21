@@ -198,9 +198,17 @@ export function createOAuthApp(
 	const oauth = new Hono<{ Bindings: PDSEnv }>();
 
 	// OAuth server metadata
-	oauth.get("/.well-known/oauth-authorization-server", (c) => {
+	oauth.get("/.well-known/oauth-authorization-server", async (c) => {
 		const provider = getProvider(c.env);
-		return provider.handleMetadata();
+		// Only the PDS mounts this route. A standalone provider may not.
+		const response = provider.handleMetadata();
+		const metadata = await response.json<{ issuer: string }>();
+		if (metadata.issuer !== `https://${c.env.PDS_HOSTNAME}`)
+			return c.json({ error: "InvalidIssuer" }, 500);
+		return Response.json(
+			{ ...metadata, revocation_endpoint: `${metadata.issuer}/oauth/revoke` },
+			{ headers: response.headers },
+		);
 	});
 
 	// JWKS endpoint (empty — Cirrus signs tokens with HS256)

@@ -18,6 +18,7 @@ describe("OAuth 2.1 Endpoints", () => {
 			expect(metadata).toMatchObject({
 				issuer: `https://${env.PDS_HOSTNAME}`,
 				authorization_endpoint: expect.stringContaining("/oauth/authorize"),
+				revocation_endpoint: `https://${env.PDS_HOSTNAME}/oauth/revoke`,
 				token_endpoint: expect.stringContaining("/oauth/token"),
 				response_types_supported: ["code"],
 				grant_types_supported: expect.arrayContaining([
