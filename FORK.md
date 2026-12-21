@@ -19,7 +19,13 @@ Den exists because [Dwelling](https://github.com/coywolf-llc/dwelling) needs a s
 
 | Correction | Commit | Upstream pull request | Status |
 | --- | --- | --- | --- |
-| Conditional put | Pending Den verification | [#284](https://github.com/ascorbic/cirrus/pull/284) | Existing patch, open when checked on 2026-12-21 UTC |
+| Conditional writes | `f931991` | [#284](https://github.com/ascorbic/cirrus/pull/284) | Existing patch, open when checked on 2026-12-21 UTC |
+| Local handle and service description | `e92f371` | — | Tested in Den |
+| Subscription close | `46ffefb` | — | Tested in Den |
+| Empty identity rows | `a606271` | — | Tested in Den |
+| Bounded replay and reconnect | `195d134` | — | Tested in Den |
+
+[Merge rehearsal and outstanding coverage](plans/in-progress/den-maintenance.md). The tested code at `195d134` was seven commits ahead of `758b7bd`. Its rebuilt PDS entry has SHA-256 `7ed113a089f0c2f9c1c053ab314ee9235db6fc8706ceae301f75711b75e3c86e`.
 
 ## Baseline · 2026-12-21 UTC
 
