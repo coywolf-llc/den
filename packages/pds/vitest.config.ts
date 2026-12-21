@@ -19,7 +19,7 @@ const jose5Browser = join(
 
 // Fresh synthetic accounts for one test run. No installed identities.
 const members = await Promise.all(
-	["east", "west", "spare", "moving"].map(async (name) => {
+	["east", "west", "spare", "moving", "retiring"].map(async (name) => {
 		const key = await Secp256k1Keypair.create({ exportable: true });
 		const host = name + ".test";
 		return {

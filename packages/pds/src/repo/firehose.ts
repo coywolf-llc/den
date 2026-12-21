@@ -203,6 +203,15 @@ export class Firehose {
 		}
 	}
 
+	/** Stop live and hibernating readers after the final account event. */
+	closeSubscribers(): void {
+		for (const socket of this.getWebSockets()) {
+			if (socket.readyState === WebSocket.OPEN) {
+				this.stop(socket, 1001, "Account inactive");
+			}
+		}
+	}
+
 	/** A failed reader must not delay other sockets or skip forward. */
 	async broadcast(event: SeqEvent): Promise<void> {
 		const frame = this.encodeEventFrame(event);

@@ -102,7 +102,13 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 					lock: (fn) => this.ctx.blockConcurrencyWhile(fn),
 					broadcast: (event) => this.firehose!.broadcast(event),
 				});
-				this.repoFacet = new RepoFacet(this.engine, this.storage);
+				this.repoFacet = new RepoFacet(
+					this.engine,
+					this.storage,
+					this.#memberProof
+						? () => this.firehose!.closeSubscribers()
+						: undefined,
+				);
 				this.storageInitialized = true;
 
 				// Run cleanup on initialization
@@ -281,6 +287,18 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 		const url = new URL(request.url);
 		const cursorParam = url.searchParams.get("cursor");
 		const cursor = cursorParam ? parseInt(cursorParam, 10) : null;
+
+		// A directory lookup can predate deactivation. Keep this local read
+		// and acceptWebSocket in one turn. Standalone migrations keep streaming.
+		if (this.#memberProof && !this.storage!.activeState()) {
+			return Response.json(
+				{
+					error: "RepoDeactivated",
+					message: "Repository has been deactivated",
+				},
+				{ status: 400, headers: { "Cache-Control": "no-store" } },
+			);
+		}
 
 		// Create WebSocket pair
 		const pair = new WebSocketPair();

@@ -35,6 +35,7 @@ Den is a fork of [Cirrus](https://github.com/ascorbic/cirrus), a personal data s
 | Per-request service signing | [Service authorization](packages/pds/src/service-auth.ts) | [Local comparison](plans/in-progress/den-maintenance.md#request-scoped-service-signing--2026-12-21-utc) |
 | Account-owned permission refresh | [OAuth storage](packages/pds/src/oauth-storage.ts) | [Local comparison](plans/in-progress/den-maintenance.md#account-owned-permission-refresh--2026-12-21-utc) |
 | Member routing | [Account selection](packages/pds/src/account-routing.ts) | [Local comparison](plans/in-progress/den-maintenance.md#member-routing--2026-12-21-utc) |
+| Member stream shutdown | [Account object](packages/pds/src/account-do.ts) | [Local comparison](plans/in-progress/den-maintenance.md#member-stream-shutdown--2026-12-21-utc) |
 | Durable relay checks per account and provider | [Relay](packages/pds/src/relay.ts) | [PR 6](https://github.com/coywolf-llc/den/pull/6) · [Local comparison](plans/in-progress/den-maintenance.md#durable-relay-checks--2026-12-21-utc) |
 
 [Merge rehearsal and outstanding coverage](plans/in-progress/den-maintenance.md). The tested code at `195d134` was seven commits ahead of `758b7bd`. Its rebuilt PDS entry has SHA-256 `7ed113a089f0c2f9c1c053ab314ee9235db6fc8706ceae301f75711b75e3c86e`.
