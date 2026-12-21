@@ -72,3 +72,13 @@ Five of the initial six [Worker cases](../../packages/pds/test/request-signing.t
 These checks assume the caller has selected the correct bindings. They do not establish authoritative hostname selection, durable account or Spaces storage isolation, OAuth grant isolation or hosted behavior. Measure the cost of importing the key on each signed request. Keep sharing an installation between accounts out of scope for deployment until the remaining isolation checks pass.
 
 The tested branch is 31 commits ahead of `758b7bd8b8df0791cbfca164e264b5eed9822e53` (PDS 0.20.2). Node 26.15.1 and pnpm 11.24.0 produced PDS entry SHA-256 `aa5dfa35e0904db41b11728ffd26e9858b6461599be2b11a865426b319ea6e88` with the unchanged frozen lockfile. The workspace build and checks, 1,014 tests, Knip and 34 end-to-end tests passed. The separate test-project type check dropped from 43 diagnostics to 37 with no new diagnostics. Standalone proxy and Spaces tests reproduced Workers runtime warnings on the parent and this branch. The new suite ran without those warnings.
+
+## Account-owned permission refresh · 2026-12-21 UTC
+
+The [earlier correction](#permission-refresh--2026-12-21-utc) separated writes by account in a Worker map. Two new [regressions](../../packages/pds/test/permission-refresh.test.ts) failed on `9dc6391`. A slow initial lookup could replace an entry another request had populated in the meantime. Two separate resolvers querying the same name could also share a result.
+
+Only overlapping public lookups for the same resolver instance and NSID now share a promise. Each caller sends its result to its own object. Within that object a synchronous read compares the observed fetch time or cache miss before writing. The first fresh value wins. A later completion sees the winner. A background refresh for a removed stale entry is discarded. Concurrent calls can therefore make more object requests even when they share the public lookup and only one write succeeds. Measure this under load. No schema change is needed.
+
+Seven refresh tests cover separate caches, untouched accounts, independent names and resolvers, a new value during a pending miss, competing stale completions, removal and retry. The timestamp compares public cache entries only. Account authority and token revocation remain separate checks.
+
+The branch is 33 commits ahead of `758b7bd8b8df0791cbfca164e264b5eed9822e53` (PDS 0.20.2). Node 26.15.1 and pnpm 11.24.0 produced PDS entry SHA-256 `6b4f02c053992e7a0b6758c53ca86da5251263c82b81ed35ed4e0c78b52ab900` with the unchanged lockfile. The build, package checks, 1,018 tests, Knip and 34 end-to-end tests passed locally. The separate test-only TypeScript check reported the same 37 diagnostics as the parent.
