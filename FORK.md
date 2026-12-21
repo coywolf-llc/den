@@ -21,7 +21,7 @@ Den is a fork of [Cirrus](https://github.com/ascorbic/cirrus), a personal data s
 
 | Correction | Commit | Status |
 | --- | --- | --- |
-| Conditional writes | `f931991` | Existing [#284](https://github.com/ascorbic/cirrus/pull/284) open on 2026-12-21 UTC. Recommend leaving it as filed, pending the owner’s decision. No follow-up planned. |
+| Conditional writes | `f931991` | Owner decision, 2026-12-21 UTC. Leave [#284](https://github.com/ascorbic/cirrus/pull/284) open as filed. No monitoring, updates or follow-up. |
 | Local handle and service description | `e92f371` | Tested in Den |
 | Subscription close | `46ffefb` | Tested in Den |
 | Empty identity rows | `a606271` | Tested in Den |
