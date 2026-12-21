@@ -6,6 +6,12 @@ The workspace includes a five-case spaces comparison with the reference server. 
 
 Run the comparison again on each upstream release. Use an isolated branch, record conflicts, compare the resulting packages and run the full suite. Record time from starting the merge through green tests, including resolutions. Block promotion if it exceeds one working day.
 
+## Buildout merge authority · 2026-12-21 UTC
+
+Use the [fork rules](../../FORK.md#rules-for-this-fork) for every Den change. Codex can merge its own checked PRs under the owner's standing approval only during the initial Dwelling buildout. After completion each merge needs fresh owner approval. Neither permission authorizes publishing packages or deploying an installation.
+
+[PR 8](https://github.com/coywolf-llc/den/pull/8) stopped a failed subscription before its cursor could advance again and capped queued messages. GitHub Actions passed [test](https://github.com/coywolf-llc/den/actions/runs/50864007810/job/156993103670) and [e2e](https://github.com/coywolf-llc/den/actions/runs/50864007812/job/156993103268) on `2eb7c005ee6365df4c40adc74883ed5df2d4bc57`. The merge at 18:02:33 UTC was `aa24143665b31e993be44420c839d63855f9f096`, 21 commits ahead of `758b7bd8b8df0791cbfca164e264b5eed9822e53` (PDS 0.20.2). Rebuilding that code with Node 26.15.1, pnpm 11.24.0 and the unchanged lockfile produced PDS entry SHA-256 `8652a8e87b1a85bf7837fdf1e4209fc8a7bdc0f4a45466ef969299e1f8d5cad2`. This records Den maintenance only.
+
 ## Account isolation and change control · 2026-12-21 UTC
 
 Before integration, inventory all server and OAuth provider module variables for each pin. Remove account defaults and shared mutable account state from the production entry point. Supply the selected member and key generation per request and check the persistent owner at the object boundary. Keep relay deadlines with the account. A host-specific timer in one isolate is only an intermediate fix.

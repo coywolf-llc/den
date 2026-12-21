@@ -9,7 +9,8 @@ Den is a fork of [Cirrus](https://github.com/ascorbic/cirrus), a personal data s
 - The `main` branch started from upstream commit `758b7bd`, which contains the `@getcirrus/pds` 0.20.2 release (`d178fef`).
 - Each correction is one commit with its own test.
 - Keep the upstream remote read-only. Do not submit changes to Cirrus. Do not post security details to other repositories.
-- Start a Den branch and draft pull request. The builder may mark its own PR ready and merge it under [the default branch rules](https://github.com/coywolf-llc/den/rules/30128880) after both `test` and `e2e` pass for the current revision. Recheck after a base or head change. No bypass, direct or force push, or branch deletion on main. Do not publish preview packages or upstream releases.
+- Start a Den branch and draft pull request. Follow [the default branch rules](https://github.com/coywolf-llc/den/rules/30128880). Require green GitHub Actions `test` and `e2e` on the current proposed revision. Recheck after a base or head change. Never bypass protections, push directly or force-push to `main`, or delete `main`. Do not publish preview packages or upstream releases.
+- **Owner decision, 2026-12-21 UTC.** During the initial Dwelling buildout, Codex has standing owner approval to publish its own Den branches, open draft PRs, mark them ready and merge them through GitHub after the required checks pass. This permission expires when the initial buildout is complete. After that, obtain explicit owner approval for each merge to `main`. Keep any narrower task restrictions in force.
 - Record the merged PR number, tested head, check sources and run links, results, merge revision and UTC time. Recheck that each proposed consumer pin belongs to canonical main. Dwelling integration requires separate owner approval for the exact pin. Each deployment to the owner’s installation also requires approval.
 - The owner authorized the direct push of `17db69f` before the ruleset existed. This historical exception has no PR checks and confers no further permission.
 - Count commits ahead of the integrated upstream base with `git rev-list --count <base>..HEAD`. Record the upstream release, exact base and tested artifact digest.
@@ -29,6 +30,7 @@ Den is a fork of [Cirrus](https://github.com/ascorbic/cirrus), a personal data s
 | Issuer-specific sign-out discovery | `36da67d` | Tested in Den |
 | Service request authorization and header scope | `728fe21` | Tested in Den |
 | Single decision per authorization request | `8067bd7` | Tested in Den |
+| Interrupted subscription and bounded live delivery | `2eb7c00` | [PR 8](https://github.com/coywolf-llc/den/pull/8) |
 | Permission cache refresh per account | `17db69f` | [Local comparison](plans/in-progress/den-maintenance.md#permission-refresh--2026-12-21-utc) |
 
 [Merge rehearsal and outstanding coverage](plans/in-progress/den-maintenance.md). The tested code at `195d134` was seven commits ahead of `758b7bd`. Its rebuilt PDS entry has SHA-256 `7ed113a089f0c2f9c1c053ab314ee9235db6fc8706ceae301f75711b75e3c86e`.
