@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { isDid } from "@atcute/lexicons/syntax";
+import { isCid, isDid } from "@atcute/lexicons/syntax";
 import { now as tidNow } from "@atcute/tid";
 import { AccountDurableObject } from "../account-do.js";
 import type { AppEnv, AuthedAppEnv } from "../types.js";
@@ -289,6 +289,15 @@ export async function createRecord(
 	accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<Response> {
 	const body = await c.req.json();
+	const { swapCommit } = body;
+	if (
+		swapCommit !== undefined &&
+		(typeof swapCommit !== "string" || !isCid(swapCommit))
+	)
+		return c.json(
+			{ error: "InvalidRequest", message: "Invalid swapCommit" },
+			400,
+		);
 	const { repo, collection, rkey, record, validate } = body;
 
 	if (!repo || !collection || !record) {
@@ -348,15 +357,37 @@ export async function createRecord(
 		throw err;
 	}
 
-	await promoteRecordBlobs(c, [validated.record]);
+	const records = [validated.record];
+	const promote =
+		swapCommit !== undefined &&
+		c.env.BLOBS &&
+		records.some((value) => extractJsonBlobCids(value).length)
+			? () => promoteRecordBlobs(c, records)
+			: undefined;
+	if (swapCommit === undefined) await promoteRecordBlobs(c, records);
 
 	try {
 		const result = await accountDO
 			.repo()
-			.createRecord(collection, rkey, validated.record, validated.status);
+			.createRecord(
+				collection,
+				rkey,
+				validated.record,
+				validated.status,
+				swapCommit,
+				promote,
+			);
 		pokeRelaysIfUnheard(c.env, accountDO);
 		return c.json(result);
 	} catch (err) {
+		if (err instanceof Error && err.message.startsWith("InvalidSwap:"))
+			return c.json(
+				{
+					error: "InvalidSwap",
+					message: err.message.slice("InvalidSwap: ".length),
+				},
+				400,
+			);
 		const deactivatedError = checkAccountDeactivatedError(c, err);
 		if (deactivatedError) return deactivatedError;
 		const conflictError = checkRecordAlreadyExistsError(c, err);
@@ -371,7 +402,24 @@ export async function deleteRecord(
 	accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<Response> {
 	const body = await c.req.json();
-	const { repo, collection, rkey } = body;
+	const { swapCommit } = body;
+	if (
+		swapCommit !== undefined &&
+		(typeof swapCommit !== "string" || !isCid(swapCommit))
+	)
+		return c.json(
+			{ error: "InvalidRequest", message: "Invalid swapCommit" },
+			400,
+		);
+	const { repo, collection, rkey, swapRecord } = body;
+	if (
+		swapRecord !== undefined &&
+		(typeof swapRecord !== "string" || !isCid(swapRecord))
+	)
+		return c.json(
+			{ error: "InvalidRequest", message: "Invalid swapRecord" },
+			400,
+		);
 
 	if (!repo || !collection || !rkey) {
 		return c.json(
@@ -399,11 +447,21 @@ export async function deleteRecord(
 	if (scopeError) return scopeError;
 
 	try {
-		const result = await accountDO.repo().deleteRecord(collection, rkey);
+		const result = await accountDO
+			.repo()
+			.deleteRecord(collection, rkey, { swapRecord, swapCommit });
 
 		if (result) pokeRelaysIfUnheard(c.env, accountDO);
 		return c.json(result ?? {});
 	} catch (err) {
+		if (err instanceof Error && err.message.startsWith("InvalidSwap:"))
+			return c.json(
+				{
+					error: "InvalidSwap",
+					message: err.message.slice("InvalidSwap: ".length),
+				},
+				400,
+			);
 		const deactivatedError = checkAccountDeactivatedError(c, err);
 		if (deactivatedError) return deactivatedError;
 
@@ -416,7 +474,8 @@ export async function putRecord(
 	accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<Response> {
 	const body = await c.req.json();
-	const { repo, collection, rkey, record, validate } = body;
+	const { repo, collection, rkey, record, validate, swapRecord, swapCommit } =
+		body;
 
 	if (!repo || !collection || !rkey || !record) {
 		return c.json(
@@ -446,6 +505,19 @@ export async function putRecord(
 	});
 	if (scopeError) return scopeError;
 
+	if (
+		(swapRecord !== undefined &&
+			swapRecord !== null &&
+			(typeof swapRecord !== "string" || !isCid(swapRecord))) ||
+		(swapCommit !== undefined &&
+			(typeof swapCommit !== "string" || !isCid(swapCommit)))
+	) {
+		return c.json(
+			{ error: "InvalidRequest", message: "Invalid swapRecord or swapCommit" },
+			400,
+		);
+	}
+
 	const validateChecked = checkValidateFlag(c, validate);
 	if (validateChecked instanceof Response) return validateChecked;
 
@@ -462,15 +534,38 @@ export async function putRecord(
 		throw err;
 	}
 
-	await promoteRecordBlobs(c, [validated.record]);
+	const conditional = swapRecord !== undefined || swapCommit !== undefined;
+	// A conditional write can lose the race after a Worker-side preflight.
+	// Pass a callback only for staged blobs, so text writes need no second RPC.
+	const promote =
+		conditional && c.env.BLOBS && extractJsonBlobCids(validated.record).length
+			? () => promoteRecordBlobs(c, [validated.record])
+			: undefined;
+	if (!conditional) await promoteRecordBlobs(c, [validated.record]);
 
 	try {
 		const result = await accountDO
 			.repo()
-			.putRecord(collection, rkey, validated.record, validated.status);
+			.putRecord(
+				collection,
+				rkey,
+				validated.record,
+				validated.status,
+				{ swapRecord, swapCommit },
+				promote,
+			);
 		pokeRelaysIfUnheard(c.env, accountDO);
 		return c.json(result);
 	} catch (err) {
+		if (err instanceof Error && err.message.startsWith("InvalidSwap:")) {
+			return c.json(
+				{
+					error: "InvalidSwap",
+					message: err.message.slice("InvalidSwap: ".length),
+				},
+				400,
+			);
+		}
 		const deactivatedError = checkAccountDeactivatedError(c, err);
 		if (deactivatedError) return deactivatedError;
 		const conflictError = checkRecordAlreadyExistsError(c, err);
@@ -484,6 +579,15 @@ export async function applyWrites(
 	accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<Response> {
 	const body = await c.req.json();
+	const { swapCommit } = body;
+	if (
+		swapCommit !== undefined &&
+		(typeof swapCommit !== "string" || !isCid(swapCommit))
+	)
+		return c.json(
+			{ error: "InvalidRequest", message: "Invalid swapCommit" },
+			400,
+		);
 	const { repo, writes, validate } = body;
 
 	if (!repo || !writes || !Array.isArray(writes)) {
@@ -619,16 +723,32 @@ export async function applyWrites(
 		}
 	}
 
-	await promoteRecordBlobs(
-		c,
-		preparedWrites.filter((w) => w.value !== undefined).map((w) => w.value),
-	);
+	const records = preparedWrites
+		.filter((w) => w.value !== undefined)
+		.map((w) => w.value);
+	const promote =
+		swapCommit !== undefined &&
+		c.env.BLOBS &&
+		records.some((value) => extractJsonBlobCids(value).length)
+			? () => promoteRecordBlobs(c, records)
+			: undefined;
+	if (swapCommit === undefined) await promoteRecordBlobs(c, records);
 
 	try {
-		const result = await accountDO.repo().applyWrites(preparedWrites);
+		const result = await accountDO
+			.repo()
+			.applyWrites(preparedWrites, swapCommit, promote);
 		pokeRelaysIfUnheard(c.env, accountDO);
 		return c.json(result);
 	} catch (err) {
+		if (err instanceof Error && err.message.startsWith("InvalidSwap:"))
+			return c.json(
+				{
+					error: "InvalidSwap",
+					message: err.message.slice("InvalidSwap: ".length),
+				},
+				400,
+			);
 		const deactivatedError = checkAccountDeactivatedError(c, err);
 		if (deactivatedError) return deactivatedError;
 		const conflictError = checkRecordAlreadyExistsError(c, err);

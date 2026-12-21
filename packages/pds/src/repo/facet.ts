@@ -1,5 +1,5 @@
 import { RpcTarget } from "cloudflare:workers";
-import type { RepoEngine } from "./engine";
+import type { PutConditions, RepoEngine } from "./engine";
 import type { SqliteRepoStorage } from "./storage";
 import { getBlocksCar, getRecordProofCar } from "./sync";
 import type { ValidationStatus } from "../validation";
@@ -16,6 +16,24 @@ export class RepoFacet extends RpcTarget {
 		private storage: SqliteRepoStorage,
 	) {
 		super();
+	}
+
+	// One facet per account. Serialize changes to the head across awaits, including
+	// competing create/delete/batch writes. Reads and firehose events stay unblocked.
+	private pending: Promise<void> = Promise.resolve();
+
+	private async write<T>(work: () => Promise<T>): Promise<T> {
+		const previous = this.pending;
+		let release!: () => void;
+		this.pending = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await previous;
+		try {
+			return await work();
+		} finally {
+			release();
+		}
 	}
 
 	describeRepo(): Promise<{
@@ -58,20 +76,34 @@ export class RepoFacet extends RpcTarget {
 		rkey: string | undefined,
 		record: unknown,
 		validationStatus?: ValidationStatus,
+		swapCommit?: string,
+		promote?: () => Promise<void>,
 	): Promise<{
 		uri: string;
 		cid: string;
 		commit: { cid: string; rev: string };
 		validationStatus?: ValidationStatus;
 	}> {
-		return this.engine.createRecord(collection, rkey, record, validationStatus);
+		return this.write(() =>
+			this.engine.createRecord(
+				collection,
+				rkey,
+				record,
+				validationStatus,
+				swapCommit,
+				promote,
+			),
+		);
 	}
 
 	deleteRecord(
 		collection: string,
 		rkey: string,
+		conditions?: PutConditions,
 	): Promise<{ commit: { cid: string; rev: string } } | null> {
-		return this.engine.deleteRecord(collection, rkey);
+		return this.write(() =>
+			this.engine.deleteRecord(collection, rkey, conditions),
+		);
 	}
 
 	putRecord(
@@ -79,13 +111,24 @@ export class RepoFacet extends RpcTarget {
 		rkey: string,
 		record: unknown,
 		validationStatus?: ValidationStatus,
+		conditions?: PutConditions,
+		promote?: () => Promise<void>,
 	): Promise<{
 		uri: string;
 		cid: string;
 		commit: { cid: string; rev: string };
 		validationStatus?: ValidationStatus;
 	}> {
-		return this.engine.putRecord(collection, rkey, record, validationStatus);
+		return this.write(() =>
+			this.engine.putRecord(
+				collection,
+				rkey,
+				record,
+				validationStatus,
+				conditions,
+				promote,
+			),
+		);
 	}
 
 	applyWrites(
@@ -96,6 +139,8 @@ export class RepoFacet extends RpcTarget {
 			value?: unknown;
 			validationStatus?: ValidationStatus;
 		}>,
+		swapCommit?: string,
+		promote?: () => Promise<void>,
 	): Promise<{
 		commit: { cid: string; rev: string };
 		results: Array<{
@@ -105,7 +150,9 @@ export class RepoFacet extends RpcTarget {
 			validationStatus?: ValidationStatus;
 		}>;
 	}> {
-		return this.engine.applyWrites(writes);
+		return this.write(() =>
+			this.engine.applyWrites(writes, swapCommit, promote),
+		);
 	}
 
 	getStatus(): Promise<{
@@ -125,11 +172,11 @@ export class RepoFacet extends RpcTarget {
 	}
 
 	activateAccount(): Promise<void> {
-		return this.engine.activateAccount();
+		return this.write(() => this.engine.activateAccount());
 	}
 
 	deactivateAccount(): Promise<void> {
-		return this.engine.deactivateAccount();
+		return this.write(() => this.engine.deactivateAccount());
 	}
 
 	emitIdentityEvent(handle?: string): Promise<{ seq: number }> {
@@ -141,14 +188,14 @@ export class RepoFacet extends RpcTarget {
 		rev: string;
 		cid: string;
 	}> {
-		return this.engine.importRepo(carBytes);
+		return this.write(() => this.engine.importRepo(carBytes));
 	}
 
 	resetMigration(): Promise<{
 		blocksDeleted: number;
 		blobsCleared: number;
 	}> {
-		return this.engine.resetMigration();
+		return this.write(() => this.engine.resetMigration());
 	}
 
 	/**
