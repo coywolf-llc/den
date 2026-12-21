@@ -14,6 +14,7 @@ export class RepoFacet extends RpcTarget {
 	constructor(
 		private engine: RepoEngine,
 		private storage: SqliteRepoStorage,
+		private closeSubscriptions?: () => void,
 	) {
 		super();
 	}
@@ -176,7 +177,17 @@ export class RepoFacet extends RpcTarget {
 	}
 
 	deactivateAccount(): Promise<void> {
-		return this.write(() => this.engine.deactivateAccount());
+		return this.write(async () => {
+			try {
+				await this.engine.deactivateAccount();
+			} finally {
+				// Finish before a queued reactivation. Also handle a repeated
+				// deactivation or an interrupted status announcement.
+				if (this.closeSubscriptions && !this.storage.activeState()) {
+					this.closeSubscriptions();
+				}
+			}
+		});
 	}
 
 	emitIdentityEvent(handle?: string): Promise<{ seq: number }> {

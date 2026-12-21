@@ -264,10 +264,15 @@ export class SqliteRepoStorage
 	 * Get the activation state of the account.
 	 */
 	async getActive(): Promise<boolean> {
-		const rows = this.sql
+		return this.activeState() ?? true;
+	}
+
+	/** A new subscription must observe an active row in the same turn as acceptance. */
+	activeState(): boolean | undefined {
+		const [row] = this.sql
 			.exec("SELECT active FROM repo_state WHERE id = 1")
 			.toArray();
-		return rows.length > 0 ? (rows[0]!.active as number) === 1 : true;
+		return row && row.active === 1;
 	}
 
 	/**
