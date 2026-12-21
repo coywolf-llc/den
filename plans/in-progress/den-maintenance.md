@@ -35,3 +35,30 @@ The build, package checks, 983 tests and Knip passed locally. This covers public
 Concurrent requests for the same public permission definition can share one verified network lookup. Each requesting account needs its own completed cache write. The [regression test](../../packages/pds/test/permission-refresh.test.ts) failed on the parent `015ae83` because the second stale cache did not refresh. The new resolver groups writes by object ID and permission name. A repeated request for the same object shares its in-flight write, and an account that made no request keeps its own value. Additional tests cover different permission names, a failed lookup, a missing definition, retry and a warm cache hit. No migration or configuration change is required.
 
 With this correction the branch is 19 commits ahead of `758b7bd8b8df0791cbfca164e264b5eed9822e53` (PDS 0.20.2). Node 26.15.1 and pnpm 11.24.0 produced PDS entry SHA-256 `d2827f94636f8455823044f4d7c9a553dbc91c87a1b4930652b436caa01c52d7`. The lockfile is unchanged. The workspace build, package checks, 986 tests and Knip passed locally. A separate test-project type check still reports 45 of the 46 diagnostics on the parent, with no new diagnostics. The resolver now takes the permission name type directly.
+
+## First relay draft · 2026-12-21 UTC
+
+The previous two timestamps were shared by every host in an isolate. A write on one host delayed the subscriber check for another, even when only the first had a subscriber. Use the configured PDS hostname for both deadlines. Check the subscriber list at most once per five minutes and request a crawl at most once per hour per host in the same isolate. Remove expired entries when a new host writes. These are in-memory limits. They reset on a cold start and do not coordinate independent isolates.
+
+Both new [relay cases](../../packages/pds/test/relay.test.ts) failed against `17db69f` and passed with this change. They cover concurrent hosts, the five-minute and hourly boundaries and a host with a subscriber next to one without. Requests used a mock transport. Actual relay admission requires separate observation.
+
+This candidate is 20 commits ahead of `758b7bd8b8df0791cbfca164e264b5eed9822e53` (PDS 0.20.2). Node 26.15.1 and pnpm 11.24.0 produced PDS entry SHA-256 `a5578473c67bd97b758601c6d13a64439a19812985d18867512f0fefffca4792` with the unchanged lockfile. The workspace build, package checks, 988 tests and Knip passed after building the reference suite's native SQLite dependency. The separate test-project type check still reports the same 45 diagnostics.
+
+## Durable relay checks · 2026-12-21 UTC
+
+The first draft in [PR 6](https://github.com/coywolf-llc/den/pull/6) separated hosts in memory. The local comparison still sent a second request at minute 60 after a provider requested a 90-minute pause. The final comparison respects the full pause across an object eviction and a fresh Worker stub.
+
+The account object checks the DID, host and active state before issuing claims. It records the passive check deadline and one claim or deadline per configured relay origin in its own storage. The Worker makes the outbound request with a ten-second timeout and no redirects. It records the result against the unique claim. A normal write never waits on the relay. Each eligible write now adds an object call even if no check is due. Measure that cost before adoption.
+
+Use `retryRelay(env, origin)` only from a trusted Worker job with independent evidence of missed delivery. A live reader may be unrelated. Use the exact configured origin, including scheme and optional port, without a trailing slash. Check delivery again before each retry. Do not expose this function on HTTP routes.
+
+| Result | Caller action |
+|---|---|
+| `requested` | Check the HTTP status. A null status means a transport failure. Even a successful response leaves receipt unconfirmed. Wait until `nextAt` (Unix milliseconds) before another attempt. |
+| `waiting` | Respect `nextAt`. The first two delays are one minute, then double up to one hour. Provider delays can be longer. |
+| `pending` | Another attempt has not completed. Do not resend. A lost completion needs independent reconciliation. |
+| Rejected call | Recheck the configured origin, account binding and active state. Treat an unknown remote outcome as unresolved. |
+
+The [local tests](../../packages/pds/test/relay-retry.test.ts) use the Workers runtime, a mock relay and controlled time. They cover five separate objects with two origins, eviction with a hibernating reader, concurrent claims, a missing completion, an inactive account and mismatched identities. They do not establish five distinct live hosts, detection of actual relay loss, automated reconciliation after a crash, receipt, indexing or cost. The hook schedules no traffic on its own.
+
+The tested revision is 29 commits ahead of `758b7bd8b8df0791cbfca164e264b5eed9822e53` (PDS 0.20.2). Using Node 26.15.1, pnpm 11.24.0 and the unchanged frozen lockfile, the PDS entry SHA-256 is `234346d738a2de6c985dfd249247d87f6dfd3b2ba76d4c0cf9b1e58cd55bed5c`. The workspace build and checks, 1,005 tests including 18 relay cases, Knip and 34 end-to-end tests passed locally. The separate test-project type check reported 43 existing diagnostics, down from 45. Recheck action results and the final merge before selecting any integration revision.

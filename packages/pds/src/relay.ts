@@ -1,75 +1,114 @@
 import { waitUntil } from "cloudflare:workers";
 import type { PDSEnv } from "./types";
 import type { AccountDurableObject } from "./account-do";
+import type { RelayClaim } from "./relay-schedule";
 
-const CHECK_INTERVAL_MS = 5 * 60 * 1000;
-const POKE_INTERVAL_MS = 60 * 60 * 1000;
+type Account = DurableObjectStub<AccountDurableObject>;
 
-let nextCheckAt = 0;
-let nextPokeAt = 0;
+function configured(env: PDSEnv): string[] {
+	const origins = new Set<string>();
+	for (const entry of (env.RELAYS ?? "https://bsky.network").split(",")) {
+		let url: URL;
+		try {
+			url = new URL(entry.trim());
+		} catch {
+			continue;
+		}
+		if (url.username || url.password) continue;
+		if (url.protocol === "https:" || url.protocol === "http:")
+			origins.add(url.origin);
+	}
+	return [...origins];
+}
 
-/** Reset the rate-limit gates (for tests). */
-export function resetRelayPokeState(): void {
-	nextCheckAt = 0;
-	nextPokeAt = 0;
+function retryDeadline(value: string | null, now: number) {
+	if (!value) return 0;
+	if (/^\d+$/.test(value)) {
+		return Math.min(Number.MAX_SAFE_INTEGER, now + Number(value) * 1000);
+	}
+	const date = Date.parse(value);
+	return Number.isFinite(date) && date > now ? date : 0;
+}
+
+async function dispatch(
+	account: Account,
+	hostname: string,
+	origin: string,
+	claim: RelayClaim,
+) {
+	if (claim.state !== "claimed") return claim;
+	let status: number | null = null;
+	let retryAfter = 0;
+	try {
+		const response = await fetch(
+			origin + "/xrpc/com.atproto.sync.requestCrawl",
+			{
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ hostname }),
+				redirect: "manual",
+				signal: AbortSignal.timeout(10_000),
+			},
+		);
+		status = response.status;
+		retryAfter = retryDeadline(response.headers.get("Retry-After"), Date.now());
+		void response.body?.cancel().catch(() => {});
+	} catch {
+		// A transport failure has no status or provider deadline.
+	}
+	const nextAt = await account.completeRelayCrawl(origin, claim.id, retryAfter);
+	if (nextAt === null) throw new Error("Stale relay response");
+	return { state: "requested" as const, status, nextAt };
 }
 
 /**
- * After a successful write, check that someone is subscribed to the
- * firehose and send the relay a requestCrawl if not. A relay that has
- * marked this host offline never retries on its own — requestCrawl is
- * the only way back onto its crawl list.
- *
- * The subscriber check runs at most every five minutes per isolate and
- * the poke at most hourly. Scheduled via waitUntil so the write response
- * never waits on it; the outbound fetch happens in the Worker, never
- * inside the Durable Object (see repo/firehose.ts).
- *
- * Returns the scheduled work so tests can await it.
+ * For a trusted recovery job with independent evidence of missed delivery.
+ * A 2xx response acknowledges a request, never receipt of an event. Recheck
+ * delivery before retrying. A pending attempt needs separate reconciliation.
  */
+export async function recoverRelay(
+	env: PDSEnv,
+	account: Account,
+	origin: string,
+) {
+	if (!configured(env).includes(origin)) throw new Error("Unconfigured relay");
+	const [ticket] = await account.claimRelayCrawls(
+		env.DID,
+		env.PDS_HOSTNAME,
+		[origin],
+		true,
+	);
+	if (!ticket || ticket.origin !== origin)
+		throw new Error("Relay account unavailable");
+	return dispatch(account, env.PDS_HOSTNAME, origin, ticket.claim);
+}
+
+/** Passive checks run after writes. Network calls stay outside the account object. */
 export function pokeRelaysIfUnheard(
 	env: PDSEnv,
-	accountDO: DurableObjectStub<AccountDurableObject>,
-): Promise<void> | undefined {
-	const now = Date.now();
-	if (now < nextCheckAt) return;
-	nextCheckAt = now + CHECK_INTERVAL_MS;
-
+	account: Account,
+): Promise<void> {
 	const work = (async () => {
-		const status = await accountDO.getFirehoseStatus();
-		if (status.subscribers.length > 0) return;
-
-		if (Date.now() < nextPokeAt) return;
-		nextPokeAt = Date.now() + POKE_INTERVAL_MS;
-
-		const relays = (env.RELAYS ?? "https://bsky.network").split(",");
-		await Promise.all(
-			relays.map(async (relay) => {
-				try {
-					const url = new URL(
-						"/xrpc/com.atproto.sync.requestCrawl",
-						relay.trim(),
-					);
-					await fetch(url.toString(), {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ hostname: env.PDS_HOSTNAME }),
-					});
-				} catch (err) {
-					// Invalid RELAYS entry or unreachable relay: the next write
-					// retries after the poke interval.
-					console.warn(`requestCrawl to ${relay.trim()} failed:`, err);
-				}
-			}),
+		const origins = configured(env);
+		if (origins.length === 0) return;
+		const tickets = await account.claimRelayCrawls(
+			env.DID,
+			env.PDS_HOSTNAME,
+			origins,
+			false,
 		);
-	})().catch((err) => {
-		console.warn("Firehose subscriber check failed:", err);
+		await Promise.all(
+			tickets.map(({ origin, claim }) =>
+				dispatch(account, env.PDS_HOSTNAME, origin, claim),
+			),
+		);
+	})().catch(() => {
+		console.warn("Relay status unavailable");
 	});
 	try {
 		waitUntil(work);
 	} catch {
-		// No execution context (direct calls in tests): the caller awaits
-		// the returned promise instead.
+		// Direct calls in tests await the returned promise.
 	}
 	return work;
 }

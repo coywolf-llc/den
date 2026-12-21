@@ -5,6 +5,7 @@ import { SqliteOAuthStorage } from "./oauth-storage";
 import { Sequencer } from "./repo/sequencer";
 import { AccountStore } from "./account/store";
 import { Firehose } from "./repo/firehose";
+import { RelaySchedule } from "./relay-schedule";
 import { RepoEngine } from "./repo/engine";
 import { RepoFacet } from "./repo/facet";
 import { getRepoCar } from "./repo/sync";
@@ -173,6 +174,39 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 	async healthCheck(): Promise<{ ok: true }> {
 		this.ctx.storage.sql.exec("SELECT 1").toArray();
 		return { ok: true };
+	}
+
+	/** Internal RPC, called only by the Worker with its configured relay origins. */
+	async claimRelayCrawls(
+		did: string,
+		host: string,
+		origins: string[],
+		retry: boolean,
+	) {
+		if (did !== this.env.DID || host !== this.env.PDS_HOSTNAME) {
+			return [];
+		}
+		const storage = await this.getStorage();
+		if (!(await storage.getActive())) return [];
+		const schedule = new RelaySchedule(this.ctx.storage.kv);
+		const now = Date.now();
+		// A socket can suppress a passive poke. It cannot disprove an
+		// independent report that a particular relay missed an event.
+		if (!retry && (!schedule.check(now) || this.ctx.getWebSockets().length))
+			return [];
+		return origins.map((origin) => ({
+			origin,
+			claim: schedule.claim(origin, retry, now),
+		}));
+	}
+
+	async completeRelayCrawl(origin: string, id: string, retryAfter: number) {
+		return new RelaySchedule(this.ctx.storage.kv).complete(
+			origin,
+			id,
+			retryAfter,
+			Date.now(),
+		);
 	}
 
 	/**
