@@ -868,3 +868,23 @@ describe("Firehose (subscribeRepos)", () => {
 		});
 	});
 });
+
+it("completes a peer close without sending reserved codes or repeating a closed handshake", async () => {
+	const stub = env.ACCOUNT.get(env.ACCOUNT.idFromName("account"));
+	await runInDurableObject(stub, async (account: AccountDurableObject) => {
+		const sent: number[] = [];
+		const ws = {
+			readyState: WebSocket.CLOSING,
+			close: (code: number) => sent.push(code),
+		};
+		account.webSocketClose(ws as unknown as WebSocket, 1000, "", true);
+		account.webSocketClose(ws as unknown as WebSocket, 1005, "", false);
+		account.webSocketClose(
+			{ ...ws, readyState: WebSocket.CLOSED } as unknown as WebSocket,
+			1000,
+			"",
+			true,
+		);
+		expect(sent).toEqual([1000, 1001]);
+	});
+});
