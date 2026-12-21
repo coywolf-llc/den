@@ -2,14 +2,17 @@
 
 Den is a fork of [Cirrus](https://github.com/ascorbic/cirrus), a personal data server (PDS) for the AT Protocol on Cloudflare Workers, written by Matt Kane and the Cirrus contributors. Den keeps the MIT license of Cirrus.
 
-Den exists because [Dwelling](https://github.com/coywolf-llc/dwelling) needs a set of corrections to Cirrus before it can depend on it. Den maintains its own fixes. Publication here does not require a submission to Cirrus.
+[Dwelling](https://github.com/coywolf-llc/dwelling) maintains Den independently. Preserve the copyright and permission notices in [LICENSE](LICENSE) in copies or substantial portions of the software. The MIT license imposes no upstream submission requirement.
 
 ## Rules for this fork
 
 - The `main` branch started from upstream commit `758b7bd`, which contains the `@getcirrus/pds` 0.20.2 release (`d178fef`).
 - Each correction is one commit with its own test.
-- Keep the upstream remote read-only. Record any existing upstream reference below. Do not post changes or security details to other repositories.
-- Submit changes to Den on branches with tests and draft pull requests. The owner merges. Publish neither preview packages nor upstream releases from this fork.
+- Keep the upstream remote read-only. Do not submit changes to Cirrus. Do not post security details to other repositories.
+- Start a Den branch and draft pull request. Follow [the default branch rules](https://github.com/coywolf-llc/den/rules/30128880). Require green GitHub Actions `test` and `e2e` on the current proposed revision. Recheck after a base or head change. Never bypass protections, push directly or force-push to `main`, or delete `main`. Do not publish preview packages or upstream releases.
+- **Owner decision, 2026-12-21 UTC.** During the initial Dwelling buildout, Codex has standing owner approval to publish its own Den branches, open draft PRs, mark them ready and merge them through GitHub after the required checks pass. This permission expires when the initial buildout is complete. After that, obtain explicit owner approval for each merge to `main`. Keep any narrower task restrictions in force.
+- Record the merged PR number, tested head, check sources and run links, results, merge revision and UTC time. Recheck that each proposed consumer pin belongs to canonical main. Dwelling integration requires separate owner approval for the exact pin. Each deployment to the owner’s installation also requires approval.
+- The owner authorized the direct push of `17db69f` before the ruleset existed. This historical exception has no PR checks and confers no further permission.
 - Count commits ahead of the integrated upstream base with `git rev-list --count <base>..HEAD`. Record the upstream release, exact base and tested artifact digest.
 - Dwelling-only behavior stays outside the Cirrus files where that is possible.
 - An upstream release must merge in at most one working day with all tests green.
@@ -17,17 +20,18 @@ Den exists because [Dwelling](https://github.com/coywolf-llc/dwelling) needs a s
 
 ## Corrections
 
-| Correction | Commit | Upstream pull request | Status |
-| --- | --- | --- | --- |
-| Conditional writes | `f931991` | [#284](https://github.com/ascorbic/cirrus/pull/284) | Existing patch, open when checked on 2026-12-21 UTC |
-| Local handle and service description | `e92f371` | — | Tested in Den |
-| Subscription close | `46ffefb` | — | Tested in Den |
-| Empty identity rows | `a606271` | — | Tested in Den |
-| Bounded replay and reconnect | `195d134` | — | Tested in Den |
-| Issuer-specific sign-out discovery | `36da67d` | — | Tested in Den |
-| Service request authorization and header scope | `728fe21` | — | Tested in Den |
-| Single decision per authorization request | `8067bd7` | — | Tested in Den |
-| Permission cache refresh per account | [Resolver](packages/pds/src/oauth.ts) | — | [Local comparison](plans/in-progress/den-maintenance.md#permission-refresh--2026-12-21-utc) |
+| Correction | Commit | Status |
+| --- | --- | --- |
+| Conditional writes | `f931991` | Owner decision, 2026-12-21 UTC. Leave [#284](https://github.com/ascorbic/cirrus/pull/284) open as filed. No monitoring, updates or follow-up. |
+| Local handle and service description | `e92f371` | Tested in Den |
+| Subscription close | `46ffefb` | Tested in Den |
+| Empty identity rows | `a606271` | Tested in Den |
+| Bounded replay and reconnect | `195d134` | Tested in Den |
+| Issuer-specific sign-out discovery | `36da67d` | Tested in Den |
+| Service request authorization and header scope | `728fe21` | Tested in Den |
+| Single decision per authorization request | `8067bd7` | Tested in Den |
+| Interrupted subscription and bounded live delivery | `2eb7c00` | [PR 8](https://github.com/coywolf-llc/den/pull/8) |
+| Permission cache refresh per account | `17db69f` | [Local comparison](plans/in-progress/den-maintenance.md#permission-refresh--2026-12-21-utc) |
 
 [Merge rehearsal and outstanding coverage](plans/in-progress/den-maintenance.md). The tested code at `195d134` was seven commits ahead of `758b7bd`. Its rebuilt PDS entry has SHA-256 `7ed113a089f0c2f9c1c053ab314ee9235db6fc8706ceae301f75711b75e3c86e`.
 
