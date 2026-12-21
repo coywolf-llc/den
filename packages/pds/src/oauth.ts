@@ -6,6 +6,7 @@
  * through the existing session system.
  */
 
+import type { Nsid } from "@atcute/lexicons/syntax";
 import { Hono } from "hono";
 import { waitUntil } from "cloudflare:workers";
 import {
@@ -55,47 +56,37 @@ function getNetworkPermissionSetResolver(): PermissionSetResolver {
 	return networkPermissionSetResolver;
 }
 
-/**
- * Wrap the network-backed resolver in a DO-SQLite cache implementing
- * stale-while-revalidate semantics from the atproto permission spec
- * (24h soft / 90d hard). Stale-entry refreshes use the Workers global
- * `waitUntil` so they outlive the request that triggered them, and an
- * in-memory in-flight map ensures concurrent stale hits coalesce into a
- * single network fetch.
- *
- * Note: cirrus PDS is single-tenant per Worker isolate (one account DID
- * per deployment), so an NSID-keyed inflight map is correct — every
- * resolver call within an isolate targets the same `accountDO` and the
- * subsequent `savePermissionSet` writes to the right cache. If cirrus
- * ever becomes multi-tenant, this map needs to be keyed by `${did}:${nsid}`
- * or each observer needs to fan out their own save.
- */
-const inflightRefresh = new Map<string, Promise<LexiconPermissionSet | null>>();
+// A permission set is public. Its verified lookup can serve all accounts.
+// The SQLite write belongs to one account object and must have its own
+// completion and failure, even when another account starts the lookup.
+type Refresh = Promise<LexiconPermissionSet | null>;
+const lookups = new Map<string, Refresh>();
+const writes = new Map<string, Refresh>();
 
-function createCachedPermissionSetResolver(
+function coalesce(
+	pending: Map<string, Refresh>,
+	key: string,
+	start: () => Refresh,
+): Refresh {
+	const active = pending.get(key);
+	if (active) return active;
+	const task = Promise.resolve()
+		.then(start)
+		.finally(() => pending.delete(key));
+	pending.set(key, task);
+	return task;
+}
+
+export function createCachedPermissionSetResolver(
 	accountDO: DurableObjectStub<AccountDurableObject>,
+	network: PermissionSetResolver = getNetworkPermissionSetResolver(),
 ): PermissionSetResolver {
-	const network = getNetworkPermissionSetResolver();
-	const fetchAndStore = (
-		nsid: string,
-	): Promise<LexiconPermissionSet | null> => {
-		const existing = inflightRefresh.get(nsid);
-		if (existing) return existing;
-		const p = (async () => {
-			try {
-				const fresh = await network.resolve(nsid);
-				if (fresh)
-					await accountDO
-						.authStore()
-						.savePermissionSet(nsid, fresh as LexiconPermissionSet);
-				return fresh;
-			} finally {
-				inflightRefresh.delete(nsid);
-			}
-		})();
-		inflightRefresh.set(nsid, p);
-		return p;
-	};
+	const fetchAndStore = (nsid: Nsid): Refresh =>
+		coalesce(writes, `${accountDO.id.toString()}:${nsid}`, async () => {
+			const fresh = await coalesce(lookups, nsid, () => network.resolve(nsid));
+			if (fresh) await accountDO.authStore().savePermissionSet(nsid, fresh);
+			return fresh;
+		});
 	return {
 		async resolve(nsid) {
 			const cached = await accountDO.authStore().getPermissionSet(nsid);
