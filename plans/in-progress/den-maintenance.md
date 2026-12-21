@@ -6,6 +6,12 @@ The workspace includes a five-case spaces comparison with the reference server. 
 
 Run the comparison again on each upstream release. Use an isolated branch, record conflicts, compare the resulting packages and run the full suite. Record time from starting the merge through green tests, including resolutions. Block promotion if it exceeds one working day.
 
+## Account isolation and change control · 2026-12-21 UTC
+
+Before integration, inventory all server and OAuth provider module variables for each pin. Remove account defaults and shared mutable account state from the production entry point. Supply the selected member and key generation per request and check the persistent owner at the object boundary. Keep relay deadlines with the account. A host-specific timer in one isolate is only an intermediate fix.
+
+Test two synthetic members in one isolate with alternating and concurrent repository signatures, service tokens, grants, cache refreshes, relay checks and proxy calls. Repeat across key changes, revocation, retries and restarts. Verify each member independently. Retain the failure cases as regressions. Record [the required PR and checks](../../FORK.md#rules-for-this-fork) with each change. Keep all integration evidence outside this repository.
+
 ## Sign-in and service requests · 2026-12-21 UTC
 
 The candidate at `8067bd7` is 11 commits ahead of `758b7bd`. Its PDS entry has SHA-256 `f1a29d6083590ebe95254519e1ed42b51cb0eb458dd1b7ea6af5d0ffab22797f`. The lockfile is unchanged. The workspace build, package checks, 981 tests and Knip passed locally. A separate `tsc --noEmit -p test/tsconfig.json` under `packages/pds` reported the same 46 diagnostics as the source comparison at `dc0c9b9` when matched by file, code and message. Track those separately from the package checks.
