@@ -4,6 +4,7 @@ export { SpaceDurableObject, SpaceIndexDurableObject } from "./spaces";
 export type { PDSEnv, DataLocation } from "./types";
 
 import { Hono } from "hono";
+import { recoverRelay } from "./relay";
 import { cors } from "hono/cors";
 import { env as _env } from "cloudflare:workers";
 import { Secp256k1Keypair } from "@atproto/crypto";
@@ -121,6 +122,14 @@ function getAccountDO(env: PDSEnv) {
 	}
 
 	return env.ACCOUNT.get(id);
+}
+
+/**
+ * Trusted Worker hook for one configured relay after an observed delivery gap.
+ * Keep the caller outside public routes. The caller schedules further checks.
+ */
+export function retryRelay(env: PDSEnv, origin: string) {
+	return recoverRelay(env, getAccountDO(env), origin);
 }
 
 // DID document for did:web resolution
