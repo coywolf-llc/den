@@ -24,6 +24,9 @@ Den exists because [Dwelling](https://github.com/coywolf-llc/dwelling) needs a s
 | Subscription close | `46ffefb` | — | Tested in Den |
 | Empty identity rows | `a606271` | — | Tested in Den |
 | Bounded replay and reconnect | `195d134` | — | Tested in Den |
+| Issuer-specific sign-out discovery | `36da67d` | — | Tested in Den |
+| Service request authorization and header scope | `728fe21` | — | Tested in Den |
+| Single decision per authorization request | `8067bd7` | — | Tested in Den |
 
 [Merge rehearsal and outstanding coverage](plans/in-progress/den-maintenance.md). The tested code at `195d134` was seven commits ahead of `758b7bd`. Its rebuilt PDS entry has SHA-256 `7ed113a089f0c2f9c1c053ab314ee9235db6fc8706ceae301f75711b75e3c86e`.
 
