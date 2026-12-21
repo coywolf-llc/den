@@ -27,7 +27,8 @@ Den exists because [Dwelling](https://github.com/coywolf-llc/dwelling) needs a s
 | Issuer-specific sign-out discovery | `36da67d` | — | Tested in Den |
 | Service request authorization and header scope | `728fe21` | — | Tested in Den |
 | Single decision per authorization request | `8067bd7` | — | Tested in Den |
-| Permission cache refresh per account | [Resolver](packages/pds/src/oauth.ts) | — | [Local comparison](plans/in-progress/den-maintenance.md#permission-refresh--2026-12-21-utc) |
+| Permission cache refresh per account | `17db69f` | — | [Local comparison](plans/in-progress/den-maintenance.md#permission-refresh--2026-12-21-utc) |
+| Relay checks per PDS host | [Relay](packages/pds/src/relay.ts) | — | [Local comparison](plans/in-progress/den-maintenance.md#relay-checks--2026-12-21-utc) |
 
 [Merge rehearsal and outstanding coverage](plans/in-progress/den-maintenance.md). The tested code at `195d134` was seven commits ahead of `758b7bd`. Its rebuilt PDS entry has SHA-256 `7ed113a089f0c2f9c1c053ab314ee9235db6fc8706ceae301f75711b75e3c86e`.
 

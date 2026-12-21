@@ -5,13 +5,32 @@ import type { AccountDurableObject } from "./account-do";
 const CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const POKE_INTERVAL_MS = 60 * 60 * 1000;
 
-let nextCheckAt = 0;
-let nextPokeAt = 0;
+// A relay crawls a hostname. Use the configured PDS host, which may differ
+// between write requests handled by the same Worker isolate.
+type RelayGate = { nextCheckAt: number; nextPokeAt: number };
+const gates = new Map<string, RelayGate>();
+
+function claimCheck(hostname: string, now: number): RelayGate | undefined {
+	const gate = gates.get(hostname);
+	if (gate && now < gate.nextCheckAt) return;
+
+	// Drop inactive hosts when another host first writes. An active host
+	// keeps its own crawl deadline across repeated subscriber checks.
+	if (!gate) {
+		for (const [host, prior] of gates) {
+			if (now >= prior.nextCheckAt && now >= prior.nextPokeAt)
+				gates.delete(host);
+		}
+	}
+	const current = gate ?? { nextCheckAt: 0, nextPokeAt: 0 };
+	current.nextCheckAt = now + CHECK_INTERVAL_MS;
+	gates.set(hostname, current);
+	return current;
+}
 
 /** Reset the rate-limit gates (for tests). */
 export function resetRelayPokeState(): void {
-	nextCheckAt = 0;
-	nextPokeAt = 0;
+	gates.clear();
 }
 
 /**
@@ -20,8 +39,8 @@ export function resetRelayPokeState(): void {
  * marked this host offline never retries on its own — requestCrawl is
  * the only way back onto its crawl list.
  *
- * The subscriber check runs at most every five minutes per isolate and
- * the poke at most hourly. Scheduled via waitUntil so the write response
+ * In each isolate, check each host at most every five minutes and request
+ * a crawl at most hourly per host. Schedule via waitUntil so the write response
  * never waits on it; the outbound fetch happens in the Worker, never
  * inside the Durable Object (see repo/firehose.ts).
  *
@@ -31,16 +50,15 @@ export function pokeRelaysIfUnheard(
 	env: PDSEnv,
 	accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<void> | undefined {
-	const now = Date.now();
-	if (now < nextCheckAt) return;
-	nextCheckAt = now + CHECK_INTERVAL_MS;
+	const gate = claimCheck(env.PDS_HOSTNAME, Date.now());
+	if (!gate) return;
 
 	const work = (async () => {
 		const status = await accountDO.getFirehoseStatus();
 		if (status.subscribers.length > 0) return;
 
-		if (Date.now() < nextPokeAt) return;
-		nextPokeAt = Date.now() + POKE_INTERVAL_MS;
+		if (Date.now() < gate.nextPokeAt) return;
+		gate.nextPokeAt = Date.now() + POKE_INTERVAL_MS;
 
 		const relays = (env.RELAYS ?? "https://bsky.network").split(",");
 		await Promise.all(
