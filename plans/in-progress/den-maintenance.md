@@ -11,3 +11,9 @@ Run the comparison again on each upstream release. Use an isolated branch, recor
 The candidate at `8067bd7` is 11 commits ahead of `758b7bd`. Its PDS entry has SHA-256 `f1a29d6083590ebe95254519e1ed42b51cb0eb458dd1b7ea6af5d0ffab22797f`. The lockfile is unchanged. The workspace build, package checks, 981 tests and Knip passed locally. A separate `tsc --noEmit -p test/tsconfig.json` under `packages/pds` reported the same 46 diagnostics as the source comparison at `dc0c9b9` when matched by file, code and message. Track those separately from the package checks.
 
 Tests use synthetic clients. They cover the issuer's revocation endpoint, anonymous and authenticated service requests, redirect handling, concurrent decisions in both stores and interruption during code persistence. A custom OAuth store must implement atomic `consumePAR` before adopting this version. Confirm sign-in and sign-out with an independent client before release.
+
+## Repository comparison · 2026-12-21 UTC
+
+The required workspace tests now run [one sequence](../../test/repository-contract.ts) against the local reference PDS and the Workers fixture. Both must produce the same pinned content IDs for three post versions and a one-pixel image. Each must reject stale edits, deletions and batches without changing its head or record, then accept the current batch, list the post, return the exact image bytes and honor the final delete. Account-specific URIs and commit IDs are checked separately. The four content IDs came from the reference run. Review any change to them against an independent reference run.
+
+The build, package checks, 983 tests and Knip passed locally. This covers public records and image retrieval with synthetic accounts. Full signed archive exchange, browser authorization, stream admission and account isolation still need separate evidence. No production, hosted indexing or billing result follows from this comparison.

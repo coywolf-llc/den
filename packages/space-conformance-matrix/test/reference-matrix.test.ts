@@ -28,6 +28,7 @@ import {
 	type RunReport,
 } from "@getcirrus/space-conformance";
 import { fullCatalog } from "@getcirrus/space-conformance/full";
+import { checkRepository } from "../../../test/repository-contract";
 import { startReferencePds, type ReferencePds } from "../src/reference.js";
 import { startHarnessServices, type HarnessServices } from "../src/harness.js";
 
@@ -142,6 +143,15 @@ describe("conformance suite vs the atproto reference PDS", () => {
 					}`,
 			),
 		).toEqual([]);
+	});
+
+	it("pins the reference record and media contract", async () => {
+		await checkRepository(
+			ref.origin,
+			ref.operatorDid,
+			ref.operatorToken,
+			(req) => fetch(req),
+		);
 	});
 
 	it("runs the whole catalog — nothing skipped but the pinned slow checks", () => {
