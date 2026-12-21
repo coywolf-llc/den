@@ -253,19 +253,16 @@ export class PARHandler {
 			return null;
 		}
 
-		const parData = await this.storage.getPAR(requestUri);
-		if (!parData) {
+		const parData =
+			options.consume === false
+				? await this.storage.getPAR(requestUri)
+				: await this.storage.consumePAR(requestUri, clientId);
+		if (
+			!parData ||
+			parData.clientId !== clientId ||
+			parData.expiresAt <= Date.now()
+		)
 			return null;
-		}
-
-		if (parData.clientId !== clientId) {
-			return null;
-		}
-
-		if (options.consume !== false) {
-			await this.storage.deletePAR(requestUri);
-		}
-
 		return parData.params;
 	}
 

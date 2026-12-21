@@ -321,3 +321,29 @@ describe("OAuth 2.1 Endpoints", () => {
 		});
 	});
 });
+
+it("consumes a live authorization request exactly once in account storage", async () => {
+	const account = env.ACCOUNT.get(env.ACCOUNT.idFromName("account"));
+	const store = await account.authStore();
+	try {
+		const request = crypto.randomUUID();
+		const data = {
+			clientId: "client",
+			params: { state: "local" },
+			expiresAt: Date.now() + 60000,
+		};
+		await store.savePAR(request, data);
+		expect(await store.consumePAR(request, "other")).toBeNull();
+		const results = await Promise.all(
+			Array.from({ length: 8 }, () => store.consumePAR(request, "client")),
+		);
+		expect(results.filter(Boolean)).toEqual([data]);
+		expect(await store.getPAR(request)).toBeNull();
+		const stale = crypto.randomUUID();
+		await store.savePAR(stale, { ...data, expiresAt: Date.now() - 1 });
+		expect(await store.consumePAR(stale, "client")).toBeNull();
+		await store.deletePAR(stale);
+	} finally {
+		store[Symbol.dispose]();
+	}
+});

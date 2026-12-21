@@ -140,6 +140,65 @@ describe("OAuth Flow", () => {
 			expect(html).toContain("Pushed Authorization Request required");
 		});
 
+		it("honors only one concurrent decision for a pushed request", async () => {
+			const request_uri = await pushPAR(provider, {
+				client_id: testClient.clientId,
+				redirect_uri: testClient.redirectUris[0]!,
+				response_type: "code",
+				code_challenge: await generateCodeChallenge(generateCodeVerifier()),
+				code_challenge_method: "S256",
+				state: "test-state",
+			});
+			const decide = (action: string) =>
+				provider.handleAuthorize(
+					new Request("https://pds.example.com/oauth/authorize", {
+						method: "POST",
+						body: new URLSearchParams({
+							action,
+							request_uri,
+							client_id: testClient.clientId,
+						}),
+					}),
+				);
+			const decisions = await Promise.all(
+				Array.from({ length: 8 }, () => decide("allow")),
+			);
+			expect(decisions.filter((r) => r.status === 302)).toHaveLength(1);
+			expect(
+				decisions.filter((r) => r.status === 400 && !r.headers.has("location")),
+			).toHaveLength(7);
+			expect((await decide("deny")).status).toBe(400);
+			expect(await storage.getPAR(request_uri)).toBeNull();
+		});
+		it("requires a fresh request after an interrupted save", async () => {
+			const request_uri = await pushPAR(provider, {
+				client_id: testClient.clientId,
+				redirect_uri: testClient.redirectUris[0]!,
+				response_type: "code",
+				code_challenge: await generateCodeChallenge(generateCodeVerifier()),
+				code_challenge_method: "S256",
+				state: "test-state",
+			});
+			const allow = () =>
+				provider.handleAuthorize(
+					new Request("https://pds.example.com/oauth/authorize", {
+						method: "POST",
+						body: new URLSearchParams({
+							action: "allow",
+							request_uri,
+							client_id: testClient.clientId,
+						}),
+					}),
+				);
+			const save = storage.saveAuthCode.bind(storage);
+			storage.saveAuthCode = async () => {
+				throw new Error("Interruption");
+			};
+			await expect(allow()).rejects.toThrow("Interruption");
+			storage.saveAuthCode = save;
+			expect(await storage.getPAR(request_uri)).toBeNull();
+			expect((await allow()).status).toBe(400);
+		});
 		it("redirects with code after consent approval", async () => {
 			const verifier = generateCodeVerifier();
 			const challenge = await generateCodeChallenge(verifier);
@@ -653,9 +712,10 @@ describe("OAuth Flow", () => {
 	});
 
 	describe("Granular Scopes", () => {
-		async function authorizeAndToken(
-			scope: string,
-		): Promise<{ accessToken: string; keyPair: Awaited<ReturnType<typeof generateDpopKeyPair>> }> {
+		async function authorizeAndToken(scope: string): Promise<{
+			accessToken: string;
+			keyPair: Awaited<ReturnType<typeof generateDpopKeyPair>>;
+		}> {
 			const verifier = generateCodeVerifier();
 			const challenge = await generateCodeChallenge(verifier);
 			const keyPair = await generateDpopKeyPair("ES256");
@@ -802,8 +862,7 @@ describe("OAuth Flow", () => {
 				code_challenge: challenge,
 				code_challenge_method: "S256",
 				state: "test-state",
-				scope:
-					"atproto include:com.example.basic?aud=did:web:foo%23svc",
+				scope: "atproto include:com.example.basic?aud=did:web:foo%23svc",
 			});
 			const response = await provider.handlePAR(
 				new Request("https://pds.example.com/oauth/par", {

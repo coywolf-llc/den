@@ -214,6 +214,7 @@ describe("ClientResolver", () => {
 				revokeAllTokens: vi.fn(),
 				savePAR: vi.fn(),
 				getPAR: vi.fn(),
+				consumePAR: vi.fn(),
 				deletePAR: vi.fn(),
 				checkAndSaveNonce: vi.fn(),
 			};
@@ -267,6 +268,7 @@ describe("ClientResolver", () => {
 				revokeAllTokens: vi.fn(),
 				savePAR: vi.fn(),
 				getPAR: vi.fn(),
+				consumePAR: vi.fn(),
 				deletePAR: vi.fn(),
 				checkAndSaveNonce: vi.fn(),
 			};
@@ -312,6 +314,7 @@ describe("ClientResolver", () => {
 				revokeAllTokens: vi.fn(),
 				savePAR: vi.fn(),
 				getPAR: vi.fn(),
+				consumePAR: vi.fn(),
 				deletePAR: vi.fn(),
 				checkAndSaveNonce: vi.fn(),
 			};
