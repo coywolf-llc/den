@@ -1,4 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
+import { timingSafeEqual } from "node:crypto";
+import {
+	assertStandalone,
+	initializeMember,
+	type MemberEnv,
+} from "./account-routing";
 import type { Repo } from "@atproto/repo";
 import { SqliteRepoStorage } from "./repo/storage";
 import { SqliteOAuthStorage } from "./oauth-storage";
@@ -33,6 +39,7 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 	private engine: RepoEngine | null = null;
 	private repoFacet: RepoFacet | null = null;
 	private storageInitialized = false;
+	#memberProof: Uint8Array | undefined;
 
 	constructor(ctx: DurableObjectState, env: PDSEnv) {
 		super(ctx, env);
@@ -44,6 +51,23 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 		if (!env.DID) {
 			throw new Error("Missing required environment variable: DID");
 		}
+		if ("MEMBER" in env) {
+			ctx.blockConcurrencyWhile(async () => {
+				this.#memberProof = await initializeMember(ctx, env as MemberEnv);
+			});
+		} else {
+			assertStandalone(ctx);
+		}
+	}
+
+	/** Private RPC. Never return the proof or the persisted owner record. */
+	confirmMember(proof: Uint8Array): boolean {
+		const current = this.#memberProof;
+		return (
+			!!current &&
+			current.length === proof.length &&
+			timingSafeEqual(current, proof)
+		);
 	}
 
 	/**

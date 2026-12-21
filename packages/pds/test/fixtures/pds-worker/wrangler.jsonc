@@ -6,6 +6,7 @@
 	"compatibility_flags": ["nodejs_compat"],
 	"durable_objects": {
 		"bindings": [
+			{ "name": "MEMBERS", "class_name": "MemberTest" },
 			{
 				"name": "ACCOUNT",
 				"class_name": "AccountDurableObject",
@@ -23,7 +24,7 @@
 	"migrations": [
 		{
 			"tag": "v1",
-			"new_sqlite_classes": ["AccountDurableObject"],
+			"new_sqlite_classes": ["AccountDurableObject", "MemberTest"],
 		},
 		{
 			"tag": "v2",
