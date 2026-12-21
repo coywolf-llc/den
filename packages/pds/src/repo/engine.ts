@@ -24,6 +24,11 @@ type RepoRecord = Record<string, unknown>;
 /** Sync 1.1 spec: at most 200 record operations per commit. */
 const MAX_OPS_PER_COMMIT = 200;
 
+export interface PutConditions {
+	swapRecord?: string | null;
+	swapCommit?: string;
+}
+
 export interface RepoEngineOpts {
 	storage: SqliteRepoStorage;
 	sequencer: Sequencer;
@@ -239,6 +244,8 @@ export class RepoEngine {
 		rkey: string | undefined,
 		record: unknown,
 		validationStatus?: ValidationStatus,
+		swapCommit?: string,
+		promote?: () => Promise<void>,
 	): Promise<{
 		uri: string;
 		cid: string;
@@ -247,6 +254,9 @@ export class RepoEngine {
 	}> {
 		await this.ensureActive();
 		const repo = await this.getRepo();
+		if (swapCommit !== undefined && swapCommit !== repo.cid.toString())
+			throw new Error("InvalidSwap: Repository head did not match swapCommit");
+		if (promote) await promote();
 		const keypair = await this.getKeypair();
 
 		// Auto-generate rkey here (not in the worker) so the candidate is
@@ -333,12 +343,23 @@ export class RepoEngine {
 	async deleteRecord(
 		collection: string,
 		rkey: string,
+		conditions?: PutConditions,
 	): Promise<{ commit: { cid: string; rev: string } } | null> {
 		await this.ensureActive();
 		const repo = await this.getRepo();
 		const keypair = await this.getKeypair();
 
 		const existingCid = await repo.data.get(`${collection}/${rkey}`);
+		if (
+			conditions?.swapCommit !== undefined &&
+			conditions.swapCommit !== repo.cid.toString()
+		)
+			throw new Error("InvalidSwap: Repository head did not match swapCommit");
+		if (
+			conditions?.swapRecord !== undefined &&
+			conditions.swapRecord !== (existingCid?.toString() ?? null)
+		)
+			throw new Error("InvalidSwap: Record did not match swapRecord");
 		if (!existingCid) return null;
 
 		const deleteOp: RecordDeleteOp = {
@@ -400,6 +421,8 @@ export class RepoEngine {
 		rkey: string,
 		record: unknown,
 		validationStatus?: ValidationStatus,
+		conditions?: PutConditions,
+		promote?: () => Promise<void>,
 	): Promise<{
 		uri: string;
 		cid: string;
@@ -412,6 +435,21 @@ export class RepoEngine {
 
 		const existingCid = await repo.data.get(`${collection}/${rkey}`);
 		const isUpdate = existingCid !== null;
+		// An explicit null means create only. Omission imposes no record condition.
+		if (
+			conditions?.swapRecord !== undefined &&
+			conditions.swapRecord !== (existingCid?.toString() ?? null)
+		) {
+			throw new Error("InvalidSwap: Record did not match swapRecord");
+		}
+		if (
+			conditions?.swapCommit !== undefined &&
+			conditions.swapCommit !== repo.cid.toString()
+		) {
+			throw new Error("InvalidSwap: Repository head did not match swapCommit");
+		}
+		// Let the Worker perform R2 I/O only after the preconditions succeed.
+		if (promote) await promote();
 
 		const normalizedRecord = jsonToLex(record as any) as RepoRecord;
 		const op: RecordWriteOp = isUpdate
@@ -491,6 +529,8 @@ export class RepoEngine {
 			value?: unknown;
 			validationStatus?: ValidationStatus;
 		}>,
+		swapCommit?: string,
+		promote?: () => Promise<void>,
 	): Promise<{
 		commit: { cid: string; rev: string };
 		results: Array<{
@@ -510,6 +550,9 @@ export class RepoEngine {
 		}
 
 		const repo = await this.getRepo();
+		if (swapCommit !== undefined && swapCommit !== repo.cid.toString())
+			throw new Error("InvalidSwap: Repository head did not match swapCommit");
+		if (promote) await promote();
 		const keypair = await this.getKeypair();
 
 		// Convert input writes to RecordWriteOp format

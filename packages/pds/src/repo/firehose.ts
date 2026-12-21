@@ -86,18 +86,42 @@ export class Firehose {
 			effectiveCursor = earliestSeq - 1;
 		}
 
-		const events = await this.sequencer.getEventsSince(effectiveCursor, 1000);
-
-		for (const event of events) {
-			const frame = this.encodeEventFrame(event);
-			ws.send(frame);
-		}
-
-		if (events.length > 0) {
-			const lastEvent = events[events.length - 1];
-			if (lastEvent) {
+		// A partial page must never silently join live delivery. Bound the
+		// number and size of frames before asking the reader to reconnect.
+		let sent = 0;
+		let bytes = 0;
+		const maxBytes = 1024 * 1024;
+		while (effectiveCursor < latestSeq) {
+			const events = await this.sequencer.getEventsSince(effectiveCursor, 64);
+			if (!events.length) return; // only empty legacy rows remain
+			for (const event of events) {
+				const frame = this.encodeEventFrame(event);
+				if (frame.byteLength > maxBytes) {
+					ws.send(
+						this.encodeInfoFrame(
+							"OutdatedCursor",
+							"Fetch a repository snapshot",
+						),
+					);
+					ws.close(1009, "Snapshot required");
+					return;
+				}
+				if (sent >= 1000 || bytes + frame.byteLength > maxBytes) {
+					ws.send(
+						this.encodeErrorFrame(
+							"ConsumerTooSlow",
+							"Resume from the last received cursor",
+						),
+					);
+					ws.close(1013, "Resume from last cursor");
+					return;
+				}
+				ws.send(frame);
+				bytes += frame.byteLength;
+				sent++;
+				effectiveCursor = event.seq;
 				const attachment = ws.deserializeAttachment() as { cursor: number };
-				attachment.cursor = lastEvent.seq;
+				attachment.cursor = effectiveCursor;
 				ws.serializeAttachment(attachment);
 			}
 		}

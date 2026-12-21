@@ -337,7 +337,7 @@ export class Sequencer {
 			.exec(
 				`SELECT seq, event_type, payload, created_at
        FROM firehose_events
-       WHERE seq > ?
+       WHERE seq > ? AND (event_type != 'identity' OR length(payload) > 0)
        ORDER BY seq ASC
        LIMIT ?`,
 				cursor,

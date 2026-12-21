@@ -868,3 +868,88 @@ describe("Firehose (subscribeRepos)", () => {
 		});
 	});
 });
+
+it("completes a peer close without sending reserved codes or repeating a closed handshake", async () => {
+	const stub = env.ACCOUNT.get(env.ACCOUNT.idFromName("account"));
+	await runInDurableObject(stub, async (account: AccountDurableObject) => {
+		const sent: number[] = [];
+		const ws = {
+			readyState: WebSocket.CLOSING,
+			close: (code: number) => sent.push(code),
+		};
+		account.webSocketClose(ws as unknown as WebSocket, 1000, "", true);
+		account.webSocketClose(ws as unknown as WebSocket, 1005, "", false);
+		account.webSocketClose(
+			{ ...ws, readyState: WebSocket.CLOSED } as unknown as WebSocket,
+			1000,
+			"",
+			true,
+		);
+		expect(sent).toEqual([1000, 1001]);
+	});
+});
+
+it("excludes empty legacy identity rows before the backfill limit", async () => {
+	const stub = env.ACCOUNT.get(env.ACCOUNT.idFromName("account"));
+	await runInDurableObject(
+		stub,
+		async (instance: AccountDurableObject, state) => {
+			await instance.getStorage();
+			const seq = (instance as any).sequencer;
+			const before = seq.getLatestSeq();
+			state.storage.sql.exec(
+				"INSERT INTO firehose_events(event_type,payload) VALUES ('identity',X''),('identity',X'')",
+			);
+			const next = await seq.sequenceAccount({ did: env.DID, active: true });
+			const page = await seq.getEventsSince(before, 1);
+			expect(page.map((row: SeqAccountEvent) => row.seq)).toEqual([next.seq]);
+		},
+	);
+});
+
+it("requests a reconnect after 1,000 frames and delivers the tail exactly once", async () => {
+	const stub = env.ACCOUNT.get(env.ACCOUNT.idFromName("account"));
+	await runInDurableObject(
+		stub,
+		async (instance: AccountDurableObject, state) => {
+			await instance.getStorage();
+			const { sequencer, firehose } = instance as any;
+			const first = await sequencer.sequenceAccount({
+				did: env.DID,
+				active: true,
+			});
+			state.storage.sql.exec(
+				`WITH RECURSIVE nums(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM nums WHERE n<1001)
+ INSERT INTO firehose_events(event_type,payload) SELECT 'account',payload FROM firehose_events,nums WHERE seq=?`,
+				first.seq,
+			);
+			const received: number[] = [];
+			const errors: string[] = [];
+			const codes: number[] = [];
+			const attach = { cursor: first.seq };
+			const socket = () => ({
+				send(frame: Uint8Array) {
+					const { header, body } = decodeFrame(frame) as {
+						header: { op: number };
+						body: { seq: number; error: string };
+					};
+					if (header.op === -1) errors.push(body.error);
+					else received.push(body.seq);
+				},
+				deserializeAttachment: () => attach,
+				serializeAttachment: () => {},
+				close: (code: number) => codes.push(code),
+			});
+			await firehose.backfill(socket(), first.seq);
+			expect(received).toHaveLength(1000);
+			expect(attach.cursor).toBe(first.seq + 1000);
+			expect(errors).toEqual(["ConsumerTooSlow"]);
+			expect(codes).toEqual([1013]);
+			await firehose.backfill(socket(), attach.cursor);
+			expect(received).toEqual(
+				Array.from({ length: 1001 }, (_, i) => first.seq + i + 1),
+			);
+			expect(codes).toHaveLength(1);
+		},
+	);
+});

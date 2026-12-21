@@ -264,12 +264,15 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 	 * WebSocket close handler (hibernation API).
 	 */
 	override webSocketClose(
-		_ws: WebSocket,
-		_code: number,
+		ws: WebSocket,
+		code: number,
 		_reason: string,
 		_wasClean: boolean,
 	): void {
-		// Cleanup handled automatically by hibernation API
+		// Complete the peer's close handshake even with the hibernation API.
+		// Do not echo peer-controlled reasons or reserved status codes.
+		if (ws.readyState !== WebSocket.CLOSED)
+			ws.close(code === 1000 ? 1000 : 1001);
 	}
 
 	/**
