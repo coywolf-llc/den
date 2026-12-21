@@ -469,6 +469,28 @@ export class SqliteOAuthStorage extends RpcTarget implements OAuthStorage {
 		};
 	}
 
+	async consumePAR(
+		requestUri: string,
+		clientId: string,
+	): Promise<PARData | null> {
+		const [row] = this.sql
+			.exec(
+				`DELETE FROM oauth_par_requests
+ WHERE request_uri=? AND client_id=? AND expires_at>?
+ RETURNING params,expires_at`,
+				requestUri,
+				clientId,
+				Date.now(),
+			)
+			.toArray();
+		if (!row) return null;
+		return {
+			clientId,
+			params: JSON.parse(row.params as string),
+			expiresAt: row.expires_at as number,
+		};
+	}
+
 	async deletePAR(requestUri: string): Promise<void> {
 		this.sql.exec(
 			"DELETE FROM oauth_par_requests WHERE request_uri = ?",

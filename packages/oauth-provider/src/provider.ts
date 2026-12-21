@@ -543,14 +543,20 @@ export class ATProtoOAuthProvider {
 		// Default response_mode is "query" for authorization code flow per RFC 6749
 		const responseMode = params.response_mode ?? "query";
 
+		const claim = async () => {
+			if (!this.enablePAR) return true;
+			if (!params.request_uri || !params.client_id) return false;
+			return !!(await this.parHandler.retrieveParams(
+				params.request_uri,
+				params.client_id,
+			));
+		};
 		// Handle deny
 		if (action === "deny") {
-			// Consume the PAR record on deny too — the user has made a decision
-			// and the request_uri shouldn't be reusable.
-			if (params.request_uri && params.client_id) {
-				await this.parHandler.retrieveParams(
-					params.request_uri,
-					params.client_id,
+			if (!(await claim())) {
+				return this.renderError(
+					"invalid_request",
+					"Invalid or expired request_uri",
 				);
 			}
 			const errorUrl = new URL(redirectUri);
@@ -654,17 +660,15 @@ export class ATProtoOAuthProvider {
 			expiresAt: Date.now() + AUTH_CODE_TTL,
 		};
 
-		await this.storage.saveAuthCode(code, authCodeData);
-
-		// Consume the PAR record now that the auth code has been issued. We
-		// deferred this from the GET path so the canonical params survived
-		// across the consent UI render.
-		if (params.request_uri && params.client_id) {
-			await this.parHandler.retrieveParams(
-				params.request_uri,
-				params.client_id,
+		// Commit a single decision before issuing a code. A lost save
+		// requires a new request, even when the client did not see a response.
+		if (!(await claim())) {
+			return this.renderError(
+				"invalid_request",
+				"Invalid or expired request_uri",
 			);
 		}
+		await this.storage.saveAuthCode(code, authCodeData);
 
 		// Redirect with code (using fragment mode if requested)
 		const successUrl = new URL(redirectUri);

@@ -204,6 +204,9 @@ export interface OAuthStorage {
 	 */
 	getPAR(requestUri: string): Promise<PARData | null>;
 
+	/** Atomically take an unexpired request belonging to this client, or return null. */
+	consumePAR(requestUri: string, clientId: string): Promise<PARData | null>;
+
 	/**
 	 * Delete PAR request (after use - one-time use)
 	 * @param requestUri The request URI
@@ -309,6 +312,17 @@ export class InMemoryOAuthStorage implements OAuthStorage {
 			this.parRequests.delete(requestUri);
 			return null;
 		}
+		return data;
+	}
+
+	async consumePAR(
+		requestUri: string,
+		clientId: string,
+	): Promise<PARData | null> {
+		const data = this.parRequests.get(requestUri);
+		if (!data || data.clientId !== clientId || data.expiresAt <= Date.now())
+			return null;
+		this.parRequests.delete(requestUri);
 		return data;
 	}
 
