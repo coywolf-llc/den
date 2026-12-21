@@ -565,6 +565,24 @@ export class SqliteOAuthStorage extends RpcTarget implements OAuthStorage {
 		);
 	}
 
+	// Compare and update synchronously in the owning object. A second
+	// completion must not replace a fresh result or revive a cleared entry.
+	refreshPermissionSet(
+		nsid: string,
+		observedAt: number | null,
+		set: LexiconPermissionSet,
+	): LexiconPermissionSet | null {
+		const current = this.getPermissionSet(nsid);
+		if (
+			(current?.fetchedAt ?? null) !== observedAt ||
+			(current && !current.stale)
+		) {
+			return current?.set ?? null;
+		}
+		this.savePermissionSet(nsid, set);
+		return set;
+	}
+
 	getPermissionSet(nsid: string): CachedPermissionSet | null {
 		const rows = this.sql
 			.exec(

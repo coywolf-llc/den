@@ -12,6 +12,27 @@ const current: LexiconPermissionSet = {
 	],
 };
 
+function pausedLookup() {
+	let begin!: () => void;
+	const started = new Promise<void>((resolve) => {
+		begin = resolve;
+	});
+	let finish!: (value: LexiconPermissionSet) => void;
+	const pending = new Promise<LexiconPermissionSet>((resolve) => {
+		finish = resolve;
+	});
+	return {
+		started,
+		finish,
+		network: {
+			resolve: () => {
+				begin();
+				return pending;
+			},
+		},
+	};
+}
+
 function account() {
 	const id = env.ACCOUNT.newUniqueId();
 	return () => env.ACCOUNT.get(id);
@@ -57,6 +78,77 @@ describe("permission refresh across account objects", () => {
 		});
 		const other = await accounts[2]!().authStore().getPermissionSet(nsid);
 		expect(other).toMatchObject({ stale: true, set: { title: "old-2" } });
+	});
+
+	it("keeps a newer local definition when a slow cold lookup completes", async () => {
+		const slot = account();
+		const { started, finish, network } = pausedLookup();
+		const read = createCachedPermissionSetResolver(slot(), network).resolve(
+			nsid,
+		);
+		await started;
+		const local = { ...current, title: "Already refreshed" };
+		try {
+			await slot().authStore().savePermissionSet(nsid, local);
+		} finally {
+			finish(current);
+		}
+		expect(await read).toEqual(local);
+		expect((await slot().authStore().getPermissionSet(nsid))?.set).toEqual(
+			local,
+		);
+	});
+
+	it("keeps simultaneous lookups through different resolvers separate", async () => {
+		const a = account();
+		const b = account();
+		const { started, finish, network } = pausedLookup();
+		const first = createCachedPermissionSetResolver(a(), network).resolve(nsid);
+		await started;
+		const own = { ...current, title: "Second resolver" };
+		const resolve = vi.fn(async () => own);
+		const second = createCachedPermissionSetResolver(b(), { resolve }).resolve(
+			nsid,
+		);
+		try {
+			await vi.waitFor(() => expect(resolve).toHaveBeenCalledTimes(1));
+		} finally {
+			finish(current);
+			await Promise.all([first, second]);
+		}
+		expect(await first).toEqual(current);
+		expect(await second).toEqual(own);
+		expect((await a().authStore().getPermissionSet(nsid))?.set).toEqual(
+			current,
+		);
+		expect((await b().authStore().getPermissionSet(nsid))?.set).toEqual(own);
+	});
+
+	it("serializes competing refreshes inside the owning object", async () => {
+		const slot = account();
+		const observedAt = Date.now() - 25 * 3600000;
+		await slot().authStore().savePermissionSet(nsid, current, observedAt);
+		const candidates = ["A", "B"].map((title) => ({ ...current, title }));
+		const results = await Promise.all(
+			candidates.map((set) =>
+				slot().authStore().refreshPermissionSet(nsid, observedAt, set),
+			),
+		);
+		const cached = await slot().authStore().getPermissionSet(nsid);
+		expect(cached?.stale).toBe(false);
+		expect(candidates).toContainEqual(cached?.set);
+		expect(results).toEqual([cached?.set, cached?.set]);
+	});
+
+	it("drops a stale completion after the owner clears its entry", async () => {
+		const slot = account();
+		const observedAt = Date.now() - 25 * 3600000;
+		await slot().authStore().savePermissionSet(nsid, current, observedAt);
+		await slot().authStore().destroy();
+		expect(
+			await slot().authStore().refreshPermissionSet(nsid, observedAt, current),
+		).toBeNull();
+		expect(await slot().authStore().getPermissionSet(nsid)).toBeNull();
 	});
 
 	it("keeps distinct permission names independent in the same account", async () => {

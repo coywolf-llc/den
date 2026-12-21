@@ -56,24 +56,23 @@ function getNetworkPermissionSetResolver(): PermissionSetResolver {
 	return networkPermissionSetResolver;
 }
 
-// A permission set is public. Its verified lookup can serve all accounts.
-// The SQLite write belongs to one account object and must have its own
-// completion and failure, even when another account starts the lookup.
+// Only a pending public lookup can cross account boundaries. Keep
+// resolvers separate even when they are asked about the same NSID.
 type Refresh = Promise<LexiconPermissionSet | null>;
-const lookups = new Map<string, Refresh>();
-const writes = new Map<string, Refresh>();
+const lookups = new WeakMap<PermissionSetResolver, Map<Nsid, Refresh>>();
 
-function coalesce(
-	pending: Map<string, Refresh>,
-	key: string,
-	start: () => Refresh,
-): Refresh {
-	const active = pending.get(key);
+function lookup(network: PermissionSetResolver, nsid: Nsid): Refresh {
+	let pending = lookups.get(network);
+	if (!pending) {
+		pending = new Map();
+		lookups.set(network, pending);
+	}
+	const active = pending.get(nsid);
 	if (active) return active;
 	const task = Promise.resolve()
-		.then(start)
-		.finally(() => pending.delete(key));
-	pending.set(key, task);
+		.then(() => network.resolve(nsid))
+		.finally(() => pending.delete(nsid));
+	pending.set(nsid, task);
 	return task;
 }
 
@@ -81,26 +80,28 @@ export function createCachedPermissionSetResolver(
 	accountDO: DurableObjectStub<AccountDurableObject>,
 	network: PermissionSetResolver = getNetworkPermissionSetResolver(),
 ): PermissionSetResolver {
-	const fetchAndStore = (nsid: Nsid): Refresh =>
-		coalesce(writes, `${accountDO.id.toString()}:${nsid}`, async () => {
-			const fresh = await coalesce(lookups, nsid, () => network.resolve(nsid));
-			if (fresh) await accountDO.authStore().savePermissionSet(nsid, fresh);
-			return fresh;
-		});
+	const fetchAndStore = async (
+		nsid: Nsid,
+		observedAt: number | null,
+	): Refresh => {
+		const fresh = await lookup(network, nsid);
+		if (!fresh) return null;
+		return accountDO.authStore().refreshPermissionSet(nsid, observedAt, fresh);
+	};
 	return {
 		async resolve(nsid) {
 			const cached = await accountDO.authStore().getPermissionSet(nsid);
 			if (cached && !cached.stale) return cached.set;
 			if (cached?.stale) {
 				waitUntil(
-					fetchAndStore(nsid).catch(() => {
+					fetchAndStore(nsid, cached.fetchedAt).catch(() => {
 						// stale-while-revalidate: drop refresh errors silently;
 						// next request will retry.
 					}),
 				);
 				return cached.set;
 			}
-			return fetchAndStore(nsid);
+			return fetchAndStore(nsid, null);
 		},
 		// Space type declarations resolve at consent and grant time only —
 		// low volume, so no DO cache layer.
