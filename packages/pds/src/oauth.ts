@@ -25,6 +25,7 @@ import {
 } from "@atcute/identity-resolver";
 import { compare } from "bcryptjs";
 import type { PDSEnv } from "./types";
+import { getAccountDO } from "./account-routing";
 import type { AccountDurableObject } from "./account-do";
 import { getHandle } from "./xrpc/identity";
 import {
@@ -166,27 +167,8 @@ export function getProvider(env: PDSEnv): ATProtoOAuthProvider {
 	});
 }
 
-// Module-level reference to getAccountDO for the exported getProvider function
-let getAccountDO: (env: PDSEnv) => DurableObjectStub<AccountDurableObject>;
-
-/**
- * Create OAuth routes for the PDS
- *
- * This creates a Hono sub-app with all OAuth endpoints:
- * - GET /.well-known/oauth-authorization-server - Server metadata
- * - GET /oauth/authorize - Authorization endpoint
- * - POST /oauth/authorize - Handle authorization consent
- * - POST /oauth/token - Token endpoint
- * - POST /oauth/par - Pushed Authorization Request
- *
- * @param accountDOGetter Function to get the account DO stub
- */
-export function createOAuthApp(
-	accountDOGetter: (env: PDSEnv) => DurableObjectStub<AccountDurableObject>,
-) {
-	// Store reference for the exported getProvider function
-	getAccountDO = accountDOGetter;
-
+/** Create OAuth routes. The caller supplies the selected account on each request. */
+export function createOAuthApp() {
 	const oauth = new Hono<{ Bindings: PDSEnv }>();
 
 	// OAuth server metadata

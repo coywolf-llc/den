@@ -3,6 +3,13 @@ export { AccountDurableObject } from "./account-do";
 export { SpaceDurableObject, SpaceIndexDurableObject } from "./spaces";
 export type { PDSEnv, DataLocation } from "./types";
 
+export { memberObjectId, type MemberEnv } from "./account-routing";
+import {
+	getAccountDO,
+	bindMember,
+	confirmed,
+	type MemberEnv,
+} from "./account-routing";
 import { Hono } from "hono";
 import { recoverRelay } from "./relay";
 import { cors } from "hono/cors";
@@ -61,6 +68,8 @@ const app = new Hono<{ Bindings: PDSEnv }>();
 app.use("*", async (c, next) => {
 	const env = c.env;
 	if (
+		!env ||
+		!confirmed(env) ||
 		required.some((key) => typeof env?.[key] !== "string" || !env[key]) ||
 		!isDid(env.DID) ||
 		!isHandle(env.HANDLE)
@@ -93,31 +102,15 @@ app.use(
 	}),
 );
 
-// Helper to get Account DO stub with optional data location
-function getAccountDO(env: PDSEnv) {
-	const location = env.DATA_LOCATION;
-
-	// "eu" is a jurisdiction (hard guarantee), everything else is a hint (best-effort)
-	if (location === "eu") {
-		const namespace = env.ACCOUNT.jurisdiction("eu");
-		return namespace.get(namespace.idFromName("account"));
-	}
-
-	// Location hints (or "auto"/undefined = no constraint)
-	const id = env.ACCOUNT.idFromName("account");
-	if (location && location !== "auto") {
-		return env.ACCOUNT.get(id, { locationHint: location });
-	}
-
-	return env.ACCOUNT.get(id);
-}
-
 /**
  * Trusted Worker hook for one configured relay after an observed delivery gap.
  * Keep the caller outside public routes. The caller schedules further checks.
  */
 export function retryRelay(env: PDSEnv, origin: string) {
-	return recoverRelay(env, getAccountDO(env), origin);
+	if (!("MEMBER" in env)) return recoverRelay(env, getAccountDO(env), origin);
+	return bindMember(env as MemberEnv).then((bound) =>
+		recoverRelay(bound, getAccountDO(bound), origin),
+	);
 }
 
 // DID document for did:web resolution
@@ -314,7 +307,10 @@ app.get(
 );
 
 app.post("/xrpc/com.atproto.identity.updateHandle", requireAuth, (c) =>
-	identity.updateHandle(c, getAccountDO(c.env)),
+	// A member handle can change only through an authoritative directory revision.
+	"MEMBER" in c.env
+		? c.json({ error: "Forbidden" }, 403)
+		: identity.updateHandle(c, getAccountDO(c.env)),
 );
 
 // Identity management for outbound migration
@@ -563,7 +559,7 @@ app.post("/passkey/delete", requireAuth, async (c) => {
 });
 
 // OAuth 2.1 endpoints for "Login with Bluesky"
-const oauthApp = createOAuthApp(getAccountDO);
+const oauthApp = createOAuthApp();
 app.route("/", oauthApp);
 
 // Space adapters capture their operator and bindings. Build them only for
@@ -615,5 +611,35 @@ app.post("/xrpc/com.atproto.moderation.createReport", (c) =>
 // Proxy unhandled XRPC requests to services specified via atproto-proxy header
 // or fall back to Bluesky services for backward compatibility
 app.all("/xrpc/*", (c) => handleXrpcProxy(c, didResolver));
+
+/**
+ * Entry for a host that resolves its own account directory. Call this
+ * only with the trusted, current row selected for the exact hostname.
+ */
+export async function fetchMember(
+	request: Request,
+	env: MemberEnv,
+	ctx: ExecutionContext,
+) {
+	const url = new URL(request.url);
+	if (
+		!env?.MEMBER ||
+		env.MEMBER.active !== true ||
+		url.origin !== "https://" + env.PDS_HOSTNAME ||
+		url.username ||
+		url.password
+	)
+		return new Response(null, { status: 404 });
+	let bound;
+	try {
+		bound = await bindMember(env);
+	} catch {
+		return new Response(null, {
+			status: 503,
+			headers: { "Cache-Control": "no-store" },
+		});
+	}
+	return app.fetch(request, bound, ctx);
+}
 
 export default app;

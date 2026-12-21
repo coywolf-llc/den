@@ -1,0 +1,166 @@
+import { isDid, isHandle } from "@atcute/lexicons/syntax";
+import { getSigningKeypair } from "./service-auth";
+import type { PDSEnv } from "./types";
+import type { AccountDurableObject } from "./account-do";
+
+export interface MemberEnv extends PDSEnv {
+	MEMBER: {
+		id: string;
+		active: boolean;
+		handleRevision: number;
+		keyGeneration: number;
+	};
+}
+
+type Placement = Pick<PDSEnv, "ACCOUNT" | "DATA_LOCATION">;
+type Account = DurableObjectStub<AccountDurableObject>;
+const selected = Symbol("confirmed account");
+type Bound = MemberEnv & { [selected]: Account };
+
+function namespace(env: Placement) {
+	return env.DATA_LOCATION === "eu"
+		? env.ACCOUNT.jurisdiction("eu")
+		: env.ACCOUNT;
+}
+
+function stub(env: Placement, name: string) {
+	const ns = namespace(env);
+	const id = ns.idFromName(name);
+	const hint = env.DATA_LOCATION;
+	return hint && hint !== "auto" && hint !== "eu"
+		? ns.get(id, { locationHint: hint })
+		: ns.get(id);
+}
+
+function memberName(id: string) {
+	if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(id))
+		throw new Error("Invalid member ID");
+	return "member:" + id;
+}
+
+// Resolve only from trusted configuration. The HTTP request never supplies an ID.
+export function memberObjectId(env: Placement, id: string) {
+	return namespace(env).idFromName(memberName(id));
+}
+
+export function getAccountDO(env: PDSEnv): Account {
+	if (!("MEMBER" in env)) return stub(env, "account");
+	const account = (env as Bound)[selected];
+	if (!account) throw new Error("Unconfirmed member");
+	return account;
+}
+
+export function confirmed(env: PDSEnv) {
+	return !("MEMBER" in env) || Boolean((env as Bound)[selected]);
+}
+
+function owner(env: MemberEnv) {
+	const { id, active, handleRevision, keyGeneration } = env.MEMBER;
+	memberName(id);
+	if (
+		active !== true ||
+		!Number.isSafeInteger(handleRevision) ||
+		handleRevision < 1 ||
+		!Number.isSafeInteger(keyGeneration) ||
+		keyGeneration < 1 ||
+		!isDid(env.DID) ||
+		!isHandle(env.HANDLE) ||
+		!isHandle(env.PDS_HOSTNAME) ||
+		env.PDS_HOSTNAME !== env.PDS_HOSTNAME.toLowerCase() ||
+		[
+			env.SIGNING_KEY,
+			env.SIGNING_KEY_PUBLIC,
+			env.AUTH_TOKEN,
+			env.JWT_SECRET,
+			env.PASSWORD_HASH,
+		].some((v) => typeof v !== "string" || !v) ||
+		env.SPACES ||
+		env.SPACES_INDEX ||
+		env.SPACES_ENABLED === "true" ||
+		env.BLOBS
+	) {
+		throw new Error("Invalid member configuration");
+	}
+	return {
+		id,
+		did: env.DID,
+		host: env.PDS_HOSTNAME,
+		handle: env.HANDLE,
+		handleRevision,
+		keyGeneration,
+		publicKey: env.SIGNING_KEY_PUBLIC,
+	};
+}
+
+type Owner = ReturnType<typeof owner>;
+const ownerKey = "den:member:v1";
+
+export function assertStandalone(ctx: DurableObjectState) {
+	if (ctx.storage.kv.get(ownerKey) !== undefined)
+		throw new Error("Missing member configuration");
+}
+
+// The Worker and object resolve their own copies of the active directory row.
+// Compare the complete signing and authentication configuration on private RPC.
+// Only the public owner record is durable.
+async function proof(env: MemberEnv, record: Owner) {
+	const bytes = new TextEncoder().encode(
+		JSON.stringify([
+			record,
+			env.SIGNING_KEY,
+			env.JWT_SECRET,
+			env.AUTH_TOKEN,
+			env.PASSWORD_HASH,
+			env.EMAIL ?? null,
+		]),
+	);
+	return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+
+// Called inside the object's startup barrier, before exposing any store or stream.
+export async function initializeMember(
+	ctx: DurableObjectState,
+	env: MemberEnv,
+) {
+	const next = owner(env);
+	if (!ctx.id.equals(memberObjectId(env, next.id)))
+		throw new Error("Wrong account object");
+	await getSigningKeypair(env);
+	const prior = ctx.storage.kv.get<Owner>(ownerKey);
+	if (prior === undefined) {
+		const tables = ctx.storage.sql.exec(
+			"SELECT 1 FROM sqlite_schema WHERE type='table' AND name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*' LIMIT 1",
+		);
+		if (
+			tables.toArray().length ||
+			Array.from(ctx.storage.kv.list({ limit: 1 })).length
+		)
+			throw new Error("Unowned data");
+	} else if (
+		!prior ||
+		prior.id !== next.id ||
+		prior.did !== next.did ||
+		prior.host !== next.host ||
+		prior.keyGeneration !== next.keyGeneration ||
+		prior.publicKey !== next.publicKey ||
+		!Number.isSafeInteger(prior.handleRevision) ||
+		prior.handleRevision > next.handleRevision ||
+		(prior.handleRevision === next.handleRevision &&
+			prior.handle !== next.handle)
+	) {
+		throw new Error("Account owner conflict");
+	}
+	if (!prior || prior.handleRevision !== next.handleRevision)
+		ctx.storage.kv.put(ownerKey, next);
+	return proof(env, next);
+}
+
+export async function bindMember(input: MemberEnv): Promise<Bound> {
+	// Snapshot the caller's selection before yielding to any other request.
+	const env = { ...input, MEMBER: { ...input.MEMBER } };
+	const record = owner(env);
+	const account = stub(env, memberName(record.id));
+	if (!(await account.confirmMember(await proof(env, record))))
+		throw new Error("Member unavailable");
+	return { ...env, [selected]: account };
+}
