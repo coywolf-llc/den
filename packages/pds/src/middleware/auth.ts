@@ -47,7 +47,9 @@ const LEGACY_FULL_TRUST_SCOPES = new Set(["com.atproto.access"]);
  */
 export function buildScopeChecker(
 	c: Context<{ Bindings: PDSEnv; Variables: AuthVariables }>,
-): ((check: (perms: ScopePermissionsTransition) => void) => Response | null) | null {
+):
+	| ((check: (perms: ScopePermissionsTransition) => void) => Response | null)
+	| null {
 	const auth = c.get("auth");
 	if (!auth?.scope) return null;
 	if (LEGACY_FULL_TRUST_SCOPES.has(auth.scope)) return null;
@@ -236,7 +238,7 @@ export async function requireAuth(
 	try {
 		const payload = await verifyServiceJwt(
 			token,
-			c.env.SIGNING_KEY,
+			c.env,
 			serviceDid, // audience should be our PDS
 			c.env.DID, // issuer should be the user's DID
 		);

@@ -349,7 +349,7 @@ describe("Identity Endpoints", () => {
 				iss: env.DID,
 				aud: serviceDid,
 				lxm,
-				keypair: await getSigningKeypair(env.SIGNING_KEY),
+				keypair: await getSigningKeypair(env),
 			})}`;
 		}
 
@@ -599,7 +599,7 @@ describe("com.atproto.identity.updateHandle", () => {
 			iss: env.DID,
 			aud: `did:web:${env.PDS_HOSTNAME}`,
 			lxm: "com.atproto.identity.updateHandle",
-			keypair: await getSigningKeypair(env.SIGNING_KEY),
+			keypair: await getSigningKeypair(env),
 		});
 
 		const response = await updateHandle(

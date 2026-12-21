@@ -1,4 +1,5 @@
 import { Secp256k1Keypair, randomStr, verifySignature } from "@atproto/crypto";
+import type { PDSEnv } from "./types";
 
 const MINUTE = 60;
 
@@ -6,25 +7,20 @@ const MINUTE = 60;
 // because video processing can take several minutes before the callback arrives.
 const SERVICE_JWT_EXPIRY_SECONDS = 5 * MINUTE;
 
-/**
- * Shared keypair cache for signing and verification.
- */
-let cachedKeypair: Secp256k1Keypair | null = null;
-let cachedSigningKey: string | null = null;
+type SigningKeys = Pick<PDSEnv, "SIGNING_KEY" | "SIGNING_KEY_PUBLIC">;
 
-/**
- * Get the signing keypair, with caching.
- * Used for creating service JWTs and verifying them.
- */
-export async function getSigningKeypair(
-	signingKey: string,
-): Promise<Secp256k1Keypair> {
-	if (cachedKeypair && cachedSigningKey === signingKey) {
-		return cachedKeypair;
+// Never retain account credentials in an isolate shared by multiple requests.
+export async function getSigningKeypair({
+	SIGNING_KEY,
+	SIGNING_KEY_PUBLIC,
+}: SigningKeys): Promise<Secp256k1Keypair> {
+	const pair = await Secp256k1Keypair.import(SIGNING_KEY).catch(() => {
+		throw new Error("Invalid signing key configuration");
+	});
+	if (pair.did() !== `did:key:${SIGNING_KEY_PUBLIC}`) {
+		throw new Error("Inconsistent signing key configuration");
 	}
-	cachedKeypair = await Secp256k1Keypair.import(signingKey);
-	cachedSigningKey = signingKey;
-	return cachedKeypair;
+	return pair;
 }
 
 /**
@@ -103,7 +99,7 @@ export async function createServiceJwt(
  */
 export async function verifyServiceJwt(
 	token: string,
-	signingKey: string,
+	keys: SigningKeys,
 	expectedAudience: string,
 	expectedIssuer: string,
 ): Promise<ServiceJwtPayload> {
@@ -143,8 +139,8 @@ export async function verifyServiceJwt(
 		throw new Error(`Invalid issuer: expected ${expectedIssuer}`);
 	}
 
-	// Verify signature using shared keypair
-	const keypair = await getSigningKeypair(signingKey);
+	// Validate the callback against this account’s current key pair.
+	const keypair = await getSigningKeypair(keys);
 	// Uint8Array wrapper is required - Buffer polyfill doesn't work with @atproto/crypto
 	const msgBytes = new Uint8Array(
 		Buffer.from(`${headerB64}.${payloadB64}`, "utf8"),
