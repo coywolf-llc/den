@@ -40,6 +40,7 @@ A single-user AT Protocol Personal Data Server (PDS) implemented on Cloudflare W
 - ✅ DAG-CBOR frame encoding using `@atproto/lex-cbor`
 - ✅ Event broadcasting to connected clients
 - ✅ Cursor-based backfill and validation
+- 2026-12-21 · Stop an interrupted subscriber before advancing its cursor. Limit live queued payload and replay pages to 1 MiB including terminal notices. If the queue gauge is unavailable, count bytes since connection and retain the count with the cursor. Oversized individual events require snapshot recovery. Test reconnects separately on hosted relays.
 - ✅ Sequencer class for commit event log management
 - ✅ SQLite `firehose_events` table with automatic pruning
 

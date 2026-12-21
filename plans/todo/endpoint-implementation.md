@@ -8,9 +8,9 @@ This document tracks the implementation status of all AT Protocol XRPC endpoints
 
 **Total Core PDS Endpoints: 70**
 
-- ✅ **Implemented: 30** (43%)
+- ✅ **Implemented: 32** (46%)
 - ⚠️ **Partial/Stub: 3** (4%)
-- ❌ **Not Implemented: 37** (53%)
+- ❌ **Not Implemented: 35** (50%)
 
 **For Single-User PDS:**
 
@@ -34,12 +34,14 @@ This document tracks the implementation status of all AT Protocol XRPC endpoints
 | `putRecord`        | ✅ Complete | Create or update with validation and swap checks |
 | `uploadBlob`       | ✅ Complete | 5MB limit, R2 storage, tracks imports          |
 
-### com.atproto.sync (7/11 - 64%)
+### com.atproto.sync (9/11 - 82%)
 
 | Endpoint         | Status      | Notes                                  |
 | ---------------- | ----------- | -------------------------------------- |
 | `getBlob`        | ✅ Complete | Direct R2 access                       |
 | `getBlocks`      | ✅ Complete | Returns CAR file with requested blocks |
+| `getLatestCommit` | ✅ Complete | Current CID and revision               |
+| `getRecord`      | ✅ Complete | Inclusion or absence proof as a CAR    |
 | `getRepo`        | ✅ Complete | CAR file export                        |
 | `getRepoStatus`  | ✅ Complete | Active status, rev, head               |
 | `listBlobs`      | ✅ Complete | Paginated blob listing                 |
@@ -95,15 +97,6 @@ All P1 migration endpoints have been implemented:
 | `revokeAppPassword` | Revoke specific app password            |
 
 **Total: 3 endpoints**
-
-### Advanced Sync (P3 - Nice to Have)
-
-| Endpoint           | Purpose                             |
-| ------------------ | ----------------------------------- |
-| `getLatestCommit`  | Get latest commit without full repo |
-| `getRecord` (sync) | Get record with merkle proof        |
-
-**Total: 2 endpoints**
 
 ## Not Implementing
 
@@ -205,16 +198,16 @@ See `complete/oauth-provider.md` for implementation details.
 
 Multi-device auth with revocable app passwords.
 
-### Phase 5: Advanced Sync (2 endpoints)
+### Phase 5: Advanced Sync ✅ Complete
 
-Efficient partial sync and merkle proofs.
+2026-12-21 · Both sync routes already exist. The export suite checks the latest commit before and after a write. The migration suite checks record proofs. The counts above reflect those two corrections to the original inventory.
 
 ## Endpoint Coverage by Namespace
 
 | Namespace              | Supported | Total | Coverage         |
 | ---------------------- | --------- | ----- | ---------------- |
 | `com.atproto.repo`     | 10        | 11    | 91%              |
-| `com.atproto.sync`     | 7         | 11    | 64%              |
+| `com.atproto.sync`     | 9         | 11    | 82%              |
 | `com.atproto.server`   | 9         | 26    | 35%              |
 | `com.atproto.identity` | 1         | 6     | 17%              |
 | `com.atproto.admin`    | 0         | 14    | 0% (intentional) |
