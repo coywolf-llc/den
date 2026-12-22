@@ -1,4 +1,9 @@
 // Public API
+export {
+	registerMemberGrant,
+	retireMemberGrant,
+	type PendingMemberGrant,
+} from "./member-grants";
 export { AccountDurableObject } from "./account-do";
 export { SpaceDurableObject, SpaceIndexDurableObject } from "./spaces";
 export type { PDSEnv, DataLocation } from "./types";

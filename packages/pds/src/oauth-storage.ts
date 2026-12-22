@@ -31,8 +31,13 @@ export interface CachedPermissionSet {
  * RPC instead of going through per-method proxies on the DO class.
  */
 export class SqliteOAuthStorage extends RpcTarget implements OAuthStorage {
-	constructor(private sql: SqlStorage) {
+	readonly #storage: DurableObjectStorage;
+	private readonly sql: SqlStorage;
+
+	constructor(storage: DurableObjectStorage) {
 		super();
+		this.#storage = storage;
+		this.sql = storage.sql;
 	}
 
 	/**
@@ -122,6 +127,32 @@ export class SqliteOAuthStorage extends RpcTarget implements OAuthStorage {
 		this.migrateClientTable();
 		this.migrateTokensTable();
 		this.ensureTokenIndexes();
+		// Existing grants remain untracked. Only explicit, private registration
+		// before the first exchange can set a grant identifier.
+		const codes = this.sql
+			.exec("PRAGMA table_info(oauth_auth_codes)")
+			.toArray();
+		if (!codes.some((row) => row.name === "claimed"))
+			this.sql.exec(
+				"ALTER TABLE oauth_auth_codes ADD COLUMN claimed INTEGER NOT NULL DEFAULT 0",
+			);
+		if (!codes.some((row) => row.name === "expected_jkt"))
+			this.sql.exec(
+				"ALTER TABLE oauth_auth_codes ADD COLUMN expected_jkt TEXT",
+			);
+		if (!codes.some((row) => row.name === "grant_id"))
+			this.sql.exec("ALTER TABLE oauth_auth_codes ADD COLUMN grant_id TEXT");
+		if (
+			!this.sql
+				.exec("PRAGMA table_info(oauth_tokens)")
+				.toArray()
+				.some((row) => row.name === "grant_id")
+		)
+			this.sql.exec("ALTER TABLE oauth_tokens ADD COLUMN grant_id TEXT");
+		this.sql.exec(`
+			CREATE UNIQUE INDEX IF NOT EXISTS idx_code_grant ON oauth_auth_codes(grant_id) WHERE grant_id IS NOT NULL;
+			CREATE UNIQUE INDEX IF NOT EXISTS idx_token_grant ON oauth_tokens(grant_id) WHERE grant_id IS NOT NULL;
+		`);
 	}
 
 	private migrateClientTable(): void {
@@ -244,11 +275,14 @@ export class SqliteOAuthStorage extends RpcTarget implements OAuthStorage {
 		);
 	}
 
-	async getAuthCode(code: string): Promise<AuthCodeData | null> {
+	async getAuthCode(code: string, claim = false): Promise<AuthCodeData | null> {
+		const fields =
+			"client_id, redirect_uri, code_challenge, code_challenge_method, scope, sub, expires_at";
 		const rows = this.sql
 			.exec(
-				`SELECT client_id, redirect_uri, code_challenge, code_challenge_method, scope, sub, expires_at
-				FROM oauth_auth_codes WHERE code = ?`,
+				claim
+					? `UPDATE oauth_auth_codes SET claimed=1 WHERE code=? AND claimed=0 RETURNING ${fields}`
+					: `SELECT ${fields} FROM oauth_auth_codes WHERE code=? AND claimed=0`,
 				code,
 			)
 			.toArray();
@@ -282,11 +316,69 @@ export class SqliteOAuthStorage extends RpcTarget implements OAuthStorage {
 	// Tokens
 	// ============================================
 
+	/** No yield between the final authority check and publishing a successor. */
+	async commitGrant(
+		source: { code: string } | { refreshToken: string },
+		data: TokenData,
+	): Promise<boolean> {
+		if ("refreshToken" in source) {
+			// Rotate in place. Losing the predecessor to another refresh, revoke,
+			// retirement or expiry leaves nothing to update.
+			return (
+				this.sql
+					.exec(
+						`UPDATE oauth_tokens SET access_token=?, refresh_token=?,
+				issued_at=?, access_expires_at=?, refresh_expires_at=?
+				WHERE refresh_token=? AND client_id=? AND sub=? AND scope=?
+				AND dpop_jkt IS ? AND revoked=0 AND refresh_expires_at>=?
+				AND (grant_id IS NULL OR EXISTS(SELECT 1 FROM repo_state WHERE id=1 AND active=1))
+				RETURNING 1`,
+						data.accessToken,
+						data.refreshToken,
+						data.issuedAt,
+						data.accessExpiresAt,
+						data.refreshExpiresAt,
+						source.refreshToken,
+						data.clientId,
+						data.sub,
+						data.scope,
+						data.dpopJkt ?? null,
+						Date.now(),
+					)
+					.toArray().length === 1
+			);
+		}
+		return this.#storage.transactionSync(() => {
+			const [row] = this.sql
+				.exec(
+					`DELETE FROM oauth_auth_codes WHERE code=?
+				AND claimed=1 AND client_id=? AND sub=? AND scope=? AND expires_at>=?
+				AND (expected_jkt IS NULL OR expected_jkt=?)
+				AND (grant_id IS NULL OR EXISTS(SELECT 1 FROM repo_state WHERE id=1 AND active=1))
+				RETURNING grant_id`,
+					source.code,
+					data.clientId,
+					data.sub,
+					data.scope,
+					Date.now(),
+					data.dpopJkt ?? null,
+				)
+				.toArray();
+			if (!row) return false;
+			this.#insertTokens(data, row.grant_id as string | null);
+			return true;
+		});
+	}
+
 	async saveTokens(data: TokenData): Promise<void> {
+		this.#insertTokens(data, null);
+	}
+
+	#insertTokens(data: TokenData, grantId: string | null) {
 		this.sql.exec(
 			`INSERT INTO oauth_tokens
-			(access_token, refresh_token, client_id, sub, scope, dpop_jkt, issued_at, access_expires_at, refresh_expires_at, revoked)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			(access_token, refresh_token, client_id, sub, scope, dpop_jkt, issued_at, access_expires_at, refresh_expires_at, revoked, grant_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			data.accessToken,
 			data.refreshToken,
 			data.clientId,
@@ -297,6 +389,7 @@ export class SqliteOAuthStorage extends RpcTarget implements OAuthStorage {
 			data.accessExpiresAt,
 			data.refreshExpiresAt,
 			data.revoked ? 1 : 0,
+			grantId,
 		);
 	}
 

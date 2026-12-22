@@ -116,12 +116,15 @@ export function createCachedPermissionSetResolver(
  * Get the OAuth provider for the given environment
  * Exported for use in auth middleware for token verification
  */
-export function getProvider(env: PDSEnv): ATProtoOAuthProvider {
+export function getProvider(
+	env: PDSEnv,
+	tokenStore?: OAuthStorage,
+): ATProtoOAuthProvider {
 	const accountDO = getAccountDO(env);
 	// Pipelined stub: methods called on it are sent together with the
 	// authStore() call, so handing it out synchronously costs no extra
 	// round trip.
-	const storage: OAuthStorage = accountDO.authStore();
+	const storage: OAuthStorage = tokenStore ?? accountDO.authStore();
 	const issuer = `https://${env.PDS_HOSTNAME}`;
 
 	return new ATProtoOAuthProvider({
@@ -251,8 +254,13 @@ export function createOAuthApp() {
 
 	// Token endpoint
 	oauth.post("/oauth/token", async (c) => {
-		const provider = getProvider(c.env);
-		return provider.handleToken(c.req.raw);
+		// Release the pipelined facet after the final commit, including a refusal.
+		const store = getAccountDO(c.env).authStore();
+		try {
+			return await getProvider(c.env, store).handleToken(c.req.raw);
+		} finally {
+			(await store)[Symbol.dispose]();
+		}
 	});
 
 	// Pushed Authorization Request endpoint

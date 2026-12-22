@@ -19,27 +19,29 @@ const jose5Browser = join(
 
 // Fresh synthetic accounts for one test run. No installed identities.
 const members = await Promise.all(
-	["east", "west", "spare", "moving", "retiring"].map(async (name) => {
-		const key = await Secp256k1Keypair.create({ exportable: true });
-		const host = name + ".test";
-		return {
-			DID: "did:web:" + host,
-			PDS_HOSTNAME: host,
-			HANDLE: host,
-			SIGNING_KEY: Buffer.from(await key.export()).toString("hex"),
-			SIGNING_KEY_PUBLIC: key.did().slice(8),
-			JWT_SECRET: crypto.randomUUID(),
-			AUTH_TOKEN: crypto.randomUUID(),
-			PASSWORD_HASH: crypto.randomUUID(),
-			RELAYS: "disabled",
-			MEMBER: {
-				id: "owner-" + name,
-				active: true,
-				keyGeneration: 1,
-				handleRevision: 1,
-			},
-		};
-	}),
+	["east", "west", "spare", "moving", "retiring", "grants"].map(
+		async (name) => {
+			const key = await Secp256k1Keypair.create({ exportable: true });
+			const host = name + ".test";
+			return {
+				DID: "did:web:" + host,
+				PDS_HOSTNAME: host,
+				HANDLE: host,
+				SIGNING_KEY: Buffer.from(await key.export()).toString("hex"),
+				SIGNING_KEY_PUBLIC: key.did().slice(8),
+				JWT_SECRET: crypto.randomUUID(),
+				AUTH_TOKEN: crypto.randomUUID(),
+				PASSWORD_HASH: crypto.randomUUID(),
+				RELAYS: "disabled",
+				MEMBER: {
+					id: "owner-" + name,
+					active: true,
+					keyGeneration: 1,
+					handleRevision: 1,
+				},
+			};
+		},
+	),
 );
 
 export default defineConfig({

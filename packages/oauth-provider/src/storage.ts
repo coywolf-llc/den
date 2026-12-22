@@ -124,7 +124,18 @@ export interface OAuthStorage {
 	 * @param code The authorization code
 	 * @returns The data or null if not found/expired
 	 */
-	getAuthCode(code: string): Promise<AuthCodeData | null>;
+	getAuthCode(code: string, claim?: boolean): Promise<AuthCodeData | null>;
+
+	/**
+	 * Optional atomic exchange. Stores that implement this must reserve the
+	 * code exactly once on getAuthCode(code, true), including when validation
+	 * later fails. At commit, require that reservation or a live refresh
+	 * token and replace it atomically. Return false if it has gone away.
+	 */
+	commitGrant?(
+		source: { code: string } | { refreshToken: string },
+		data: TokenData,
+	): Promise<boolean>;
 
 	/**
 	 * Delete an authorization code (after use)

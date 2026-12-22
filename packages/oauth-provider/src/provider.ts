@@ -808,8 +808,11 @@ export class ATProtoOAuthProvider {
 			return oauthError("invalid_client", "Client authentication failed");
 		}
 
-		// Get authorization code data
-		const codeData = await this.storage.getAuthCode(params.code!);
+		// Reserve once before validation. Keep the reservation revocable until
+		// issuance completes, even if checking the proof takes another turn.
+		const codeData = this.storage.commitGrant
+			? await this.storage.getAuthCode(params.code!, true)
+			: await this.storage.getAuthCode(params.code!);
 		if (!codeData) {
 			return oauthError(
 				"invalid_grant",
@@ -817,8 +820,8 @@ export class ATProtoOAuthProvider {
 			);
 		}
 
-		// Delete code (one-time use)
-		await this.storage.deleteAuthCode(params.code!);
+		if (!this.storage.commitGrant)
+			await this.storage.deleteAuthCode(params.code!);
 
 		// Verify client_id matches
 		if (codeData.clientId !== params.client_id) {
@@ -910,8 +913,12 @@ export class ATProtoOAuthProvider {
 			dpopJkt,
 		});
 
-		// Save tokens
-		await this.storage.saveTokens(tokenData);
+		if (this.storage.commitGrant) {
+			if (!(await this.storage.commitGrant({ code: params.code! }, tokenData)))
+				return oauthError("invalid_grant", "Authorization no longer available");
+		} else {
+			await this.storage.saveTokens(tokenData);
+		}
 
 		// Return token response
 		return new Response(JSON.stringify(buildTokenResponse(tokens)), {
@@ -1003,14 +1010,15 @@ export class ATProtoOAuthProvider {
 			}
 		}
 
-		// Revoke old tokens
-		await this.storage.revokeToken(existingData.accessToken);
-
-		// Generate new tokens (with refresh token rotation)
 		const { tokens, tokenData } = refreshTokens(existingData, true);
 
-		// Save new tokens
-		await this.storage.saveTokens(tokenData);
+		if (this.storage.commitGrant) {
+			if (!(await this.storage.commitGrant({ refreshToken }, tokenData)))
+				return oauthError("invalid_grant", "Refresh no longer available");
+		} else {
+			await this.storage.revokeToken(existingData.accessToken);
+			await this.storage.saveTokens(tokenData);
+		}
 
 		// Return token response
 		return new Response(JSON.stringify(buildTokenResponse(tokens)), {
