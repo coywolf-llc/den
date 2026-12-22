@@ -88,7 +88,7 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 				this.storage.initSchema(initialActive);
 				this.accountStore = new AccountStore(this.ctx.storage.sql);
 				this.accountStore.initSchema();
-				this.oauthStorage = new SqliteOAuthStorage(this.ctx.storage.sql);
+				this.oauthStorage = new SqliteOAuthStorage(this.ctx.storage);
 				this.oauthStorage.initSchema();
 				this.sequencer = new Sequencer(this.ctx.storage.sql);
 				this.firehose = new Firehose(this.sequencer, () =>
@@ -204,6 +204,86 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 	async healthCheck(): Promise<{ ok: true }> {
 		this.ctx.storage.sql.exec("SELECT 1").toArray();
 		return { ok: true };
+	}
+
+	/** Private RPC. Only link an unspent approval in its owning account. */
+	async registerGrant(
+		did: string,
+		host: string,
+		pending: {
+			code: string;
+			clientId: string;
+			redirectUri: string;
+			challenge: string;
+			dpopJkt: string;
+			grantId: string;
+		},
+	): Promise<boolean> {
+		if (
+			!this.#memberProof ||
+			did !== this.env.DID ||
+			host !== this.env.PDS_HOSTNAME
+		)
+			return false;
+		await this.ensureStorageInitialized();
+		if (!this.storage!.activeState()) return false;
+		return (
+			this.ctx.storage.sql
+				.exec(
+					`UPDATE oauth_auth_codes SET grant_id=?, expected_jkt=?
+			WHERE code=? AND sub=? AND client_id=? AND redirect_uri=? AND code_challenge=?
+			AND code_challenge_method='S256' AND expires_at>? AND claimed=0 AND grant_id IS NULL
+			RETURNING 1`,
+					pending.grantId,
+					pending.dpopJkt,
+					pending.code,
+					did,
+					pending.clientId,
+					pending.redirectUri,
+					pending.challenge,
+					Date.now(),
+				)
+				.toArray().length === 1
+		);
+	}
+
+	/** Private RPC. Erase the current authority, including a reserved code. */
+	async retireGrant(
+		did: string,
+		host: string,
+		clientId: string,
+		grantId: string,
+	): Promise<"pending" | "tokens" | "absent"> {
+		if (
+			!this.#memberProof ||
+			did !== this.env.DID ||
+			host !== this.env.PDS_HOSTNAME
+		)
+			return "absent";
+		await this.ensureStorageInitialized();
+		const { storage } = this.ctx;
+		return storage.transactionSync(() => {
+			const args = [grantId, did, clientId];
+			if (
+				storage.sql
+					.exec(
+						"DELETE FROM oauth_auth_codes WHERE grant_id=? AND sub=? AND client_id=? RETURNING 1",
+						...args,
+					)
+					.toArray().length
+			)
+				return "pending";
+			if (
+				storage.sql
+					.exec(
+						"DELETE FROM oauth_tokens WHERE grant_id=? AND sub=? AND client_id=? RETURNING 1",
+						...args,
+					)
+					.toArray().length
+			)
+				return "tokens";
+			return "absent";
+		});
 	}
 
 	/** Internal RPC, called only by the Worker with its configured relay origins. */

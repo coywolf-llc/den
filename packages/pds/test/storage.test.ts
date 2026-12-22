@@ -588,10 +588,8 @@ describe("SqliteOAuthStorage", () => {
 		const id = env.ACCOUNT.newUniqueId();
 		const stub = env.ACCOUNT.get(id);
 
-		await runInDurableObject(stub, async (instance: AccountDurableObject) => {
-			const sql = (
-				instance as unknown as { ctx: { storage: { sql: SqlStorage } } }
-			).ctx.storage.sql;
+		await runInDurableObject(stub, async (_, ctx) => {
+			const sql = ctx.storage.sql;
 			const now = Date.now();
 			const issuedAt = now - 2 * 60 * 60 * 1000;
 			const expiresAt = now - 60 * 1000;
@@ -625,7 +623,7 @@ describe("SqliteOAuthStorage", () => {
 				0,
 			);
 
-			const oauthStorage = new SqliteOAuthStorage(sql);
+			const oauthStorage = new SqliteOAuthStorage(ctx.storage);
 			expect(() => oauthStorage.initSchema()).not.toThrow();
 
 			const columns = sql
