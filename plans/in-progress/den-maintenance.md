@@ -137,3 +137,5 @@ The branch is 41 commits ahead of `758b7bd8b8df0791cbfca164e264b5eed9822e53` (PD
 ## Offline XRPC checks · 2026-12-23 UTC
 
 The [missing record key test](../../packages/pds/test/xrpc.test.ts) must address the configured local DID. A literal placeholder previously selected the remote proxy. Require a local missing-parameter response and zero fetch calls.
+
+The [missing service test](../../packages/pds/test/proxy.test.ts) must resolve a synthetic DID successfully before rejecting an absent service. Normalize the fetch argument, which can be a URL object, and allow only the expected document lookup. The previous string comparison let that request reach the network. Both corrections affect tests only.
