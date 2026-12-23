@@ -64,10 +64,11 @@ function noUndefinedVals<T extends Record<string, unknown>>(
  */
 export async function createServiceJwt(
 	params: ServiceJwtParams,
+	purpose: "service" | "poll" = "service",
 ): Promise<string> {
 	const { iss, aud, keypair } = params;
 	const iat = Math.floor(Date.now() / 1000);
-	const exp = iat + SERVICE_JWT_EXPIRY_SECONDS;
+	const exp = iat + (purpose === "poll" ? MINUTE : SERVICE_JWT_EXPIRY_SECONDS);
 	const lxm = params.lxm ?? undefined;
 	const jti = randomStr(16, "hex");
 
