@@ -54,7 +54,17 @@ export function confirmed(env: PDSEnv) {
 	return !("MEMBER" in env) || Boolean((env as Bound)[selected]);
 }
 
-function owner(env: MemberEnv) {
+export type MemberIdentity = Pick<
+	MemberEnv,
+	| "MEMBER"
+	| "DID"
+	| "HANDLE"
+	| "PDS_HOSTNAME"
+	| "SIGNING_KEY"
+	| "SIGNING_KEY_PUBLIC"
+>;
+
+export function memberIdentity(env: MemberIdentity) {
 	const { id, active, handleRevision, keyGeneration } = env.MEMBER;
 	memberName(id);
 	if (
@@ -67,17 +77,9 @@ function owner(env: MemberEnv) {
 		!isHandle(env.HANDLE) ||
 		!isHandle(env.PDS_HOSTNAME) ||
 		env.PDS_HOSTNAME !== env.PDS_HOSTNAME.toLowerCase() ||
-		[
-			env.SIGNING_KEY,
-			env.SIGNING_KEY_PUBLIC,
-			env.AUTH_TOKEN,
-			env.JWT_SECRET,
-			env.PASSWORD_HASH,
-		].some((v) => typeof v !== "string" || !v) ||
-		env.SPACES ||
-		env.SPACES_INDEX ||
-		env.SPACES_ENABLED === "true" ||
-		env.BLOBS
+		[env.SIGNING_KEY, env.SIGNING_KEY_PUBLIC].some(
+			(v) => typeof v !== "string" || !v,
+		)
 	) {
 		throw new Error("Invalid member configuration");
 	}
@@ -90,6 +92,20 @@ function owner(env: MemberEnv) {
 		keyGeneration,
 		publicKey: env.SIGNING_KEY_PUBLIC,
 	};
+}
+
+function owner(env: MemberEnv) {
+	if (
+		[env.AUTH_TOKEN, env.JWT_SECRET, env.PASSWORD_HASH].some(
+			(v) => typeof v !== "string" || !v,
+		) ||
+		env.SPACES ||
+		env.SPACES_INDEX ||
+		env.SPACES_ENABLED === "true" ||
+		env.BLOBS
+	)
+		throw new Error("Invalid member configuration");
+	return memberIdentity(env);
 }
 
 type Owner = ReturnType<typeof owner>;

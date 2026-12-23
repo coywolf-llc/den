@@ -1,5 +1,10 @@
 // Public API
 export {
+	pollMemberAppView,
+	type MemberPoll,
+	type MemberPollScope,
+} from "./member-poll";
+export {
 	registerMemberGrant,
 	retireMemberGrant,
 	type PendingMemberGrant,
@@ -8,7 +13,11 @@ export { AccountDurableObject } from "./account-do";
 export { SpaceDurableObject, SpaceIndexDurableObject } from "./spaces";
 export type { PDSEnv, DataLocation } from "./types";
 
-export { memberObjectId, type MemberEnv } from "./account-routing";
+export {
+	memberObjectId,
+	type MemberEnv,
+	type MemberIdentity,
+} from "./account-routing";
 import {
 	getAccountDO,
 	bindMember,
