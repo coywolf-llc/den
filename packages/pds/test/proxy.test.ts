@@ -17,14 +17,14 @@ const mockDidDocuments: Record<string, any> = {
 			},
 		],
 	},
-	"did:web:api.bsky.app": {
+	"did:web:appview.example": {
 		"@context": ["https://www.w3.org/ns/did/v1"],
-		id: "did:web:api.bsky.app",
+		id: "did:web:appview.example",
 		service: [
 			{
 				id: "#atproto_appview",
 				type: "AtprotoAppView",
-				serviceEndpoint: "https://api.bsky.app",
+				serviceEndpoint: "https://appview.example",
 			},
 		],
 	},
@@ -128,42 +128,33 @@ describe("XRPC Service Proxying", () => {
 		});
 
 		it("should reject when service not found in DID document", async () => {
-			// Mock fetch to return DID document without the requested service
-			vi.stubGlobal(
-				"fetch",
-				vi.fn((url: string) => {
-					if (url === "https://api.bsky.app/.well-known/did.json") {
-						return Promise.resolve(
-							new Response(
-								JSON.stringify(mockDidDocuments["did:web:api.bsky.app"]),
-								{
-									status: 200,
-									headers: { "Content-Type": "application/json" },
-								},
-							),
-						);
-					}
-					return originalFetch(url);
-				}),
-			);
+			const lookups: string[] = [];
+			vi.stubGlobal("fetch", async (input: Request | string | URL) => {
+				const url = input instanceof Request ? input.url : String(input);
+				lookups.push(url);
+				if (url !== "https://appview.example/.well-known/did.json") {
+					throw new Error("Unexpected service request");
+				}
+				return Response.json(mockDidDocuments["did:web:appview.example"]);
+			});
 
 			const response = await worker.fetch(
 				new Request(
 					"http://pds.test/xrpc/app.bsky.feed.getAuthorFeed?actor=test.bsky.social",
 					{
 						headers: {
-							"atproto-proxy": "did:web:api.bsky.app#nonexistent_service",
+							"atproto-proxy": "did:web:appview.example#nonexistent_service",
 						},
 					},
 				),
 				env,
 			);
 
+			expect(lookups).toEqual(["https://appview.example/.well-known/did.json"]);
 			expect(response.status).toBe(400);
-			const data = await response.json();
-			expect(data).toMatchObject({
+			expect(await response.json()).toMatchObject({
 				error: "InvalidRequest",
-				message: expect.stringContaining("Service not found in DID document"),
+				message: "Service not found in DID document: nonexistent_service",
 			});
 		});
 

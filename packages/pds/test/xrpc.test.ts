@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { env, worker } from "./helpers";
 import { now as genTid } from "@atcute/tid";
 import {
@@ -784,18 +784,27 @@ describe("XRPC Endpoints", () => {
 		});
 
 		it("should handle missing query parameters", async () => {
-			const response = await worker.fetch(
-				new Request(
-					"http://pds.test/xrpc/com.atproto.repo.getRecord?repo=${env.DID}&collection=app.bsky.feed.post",
-				),
-				env,
-			);
-			expect(response.status).toBe(400);
-
-			const data = await response.json();
-			expect(data).toMatchObject({
-				error: "InvalidRequest",
+			// Only rkey is missing. A foreign repository would proxy this request.
+			const fetchMock = vi.fn(async () => {
+				throw new Error("Unexpected remote lookup");
 			});
+			vi.stubGlobal("fetch", fetchMock);
+			try {
+				const response = await worker.fetch(
+					new Request(
+						`http://pds.test/xrpc/com.atproto.repo.getRecord?repo=${env.DID}&collection=app.bsky.feed.post`,
+					),
+					env,
+				);
+				expect(fetchMock).not.toHaveBeenCalled();
+				expect(response.status).toBe(400);
+				expect(await response.json()).toMatchObject({
+					error: "InvalidRequest",
+					message: "Missing required parameters: repo, collection, rkey",
+				});
+			} finally {
+				vi.unstubAllGlobals();
+			}
 		});
 	});
 

@@ -133,3 +133,9 @@ The optional [scheduler call](../../packages/pds/src/member-poll.ts) reads one p
 [Eight tests](../../packages/pds/test/member-poll.test.ts) check independent signatures, concurrent members, mutable inputs, method and cursor restrictions, key mismatch, revocation and failures. The first seven failed before implementation. All seven then passed. The first type check added five diagnostics for request options and narrow identity types. Correcting those and adding a refusal before key import left exactly the 37 existing test-project diagnostics by file, code and message. A local Worker with no object binding made one verified request to a simulated service. Its output filter initially failed after the successful response. The observed status was 204.
 
 The branch is 41 commits ahead of `758b7bd8b8df0791cbfca164e264b5eed9822e53` (PDS 0.20.2). With Node 26.15.1, pnpm 11.24.0 and the unchanged frozen lockfile, the PDS entry SHA-256 is `307237f629c93fafc4a92532b84c86b1216ec6c6d37888ecbf6bd6de8eb8c3be`. Workspace build, package checks, 1,051 tests and Knip passed locally. Require the GitHub end-to-end run on the proposed revision. No hosted acceptance, CPU or deployment result follows from this comparison.
+
+## Offline XRPC checks · 2026-12-23 UTC
+
+The [missing record key test](../../packages/pds/test/xrpc.test.ts) must address the configured local DID. A literal placeholder previously selected the remote proxy. Require a local missing-parameter response and zero fetch calls.
+
+The [missing service test](../../packages/pds/test/proxy.test.ts) must resolve a synthetic DID successfully before rejecting an absent service. Normalize the fetch argument, which can be a URL object, and allow only the expected document lookup. The previous string comparison let that request reach the network. Both corrections affect tests only.
