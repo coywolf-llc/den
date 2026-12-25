@@ -1,119 +1,46 @@
-<div align="center">
-    <h1>☁️</h1>
-    <h1><samp>CIRRUS</samp></h1>
-		<p><em>The lightest PDS in the Atmosphere</em></p>
-</div>
+<p align="center"><a href="https://github.com/coywolf-llc"><img src="https://avatars.githubusercontent.com/u/46551471?s=120&amp;v=4" width="60" height="60" alt="Coywolf"></a></p>
+<h1 align="center">Den</h1>
+<p align="center"><strong>A personal data server for the AT Protocol, built for Dwelling by Coywolf</strong></p>
 
-A single-user [AT Protocol](https://atproto.com) Personal Data Server (PDS) that runs on a Cloudflare Worker.
+Den is [Coywolf’s](https://github.com/coywolf-llc) independent fork of [CIRRUS](https://github.com/ascorbic/cirrus), created by Matt Kane and the Cirrus contributors. It runs on Cloudflare Workers and lets one installation of Dwelling host multiple [AT Protocol](https://atproto.com) accounts, each with its own identity, signing key, and repository.
 
-## Why run your own PDS?
+A personal data server (PDS) stores the records behind an account, including its profile, posts, and follows. When a member publishes a post, Den signs the repository update with that member’s key and makes the change available to the network. Other services can then index the post and show it in feeds.
 
-A PDS is where Bluesky data lives – posts, follows, profile, and media. Running a personal PDS provides:
+> [!NOTE]
+> Den is experimental. Dwelling builds from a specific Git commit. The package names still use `@getcirrus`, and `npm create pds` installs the upstream Cirrus project. To try Den, [build it from source](#build-and-test-locally) with test accounts.
 
-- **Independence from platform changes** – If Bluesky's ownership or policies change, the account remains under full control. No billionaire can take it away.
-- **Network resilience** – A diverse ecosystem of PDS providers makes the AT Protocol network stronger. More independent servers mean no single point of failure.
-- **Data sovereignty** – The repository lives on infrastructure under direct control
-- **Portability** – Move between hosting providers without losing followers or identity
+## What Den adds to CIRRUS
 
-## Architecture
+Cirrus provides the single-account PDS, including repository sync, media storage, OAuth, passkeys, and migration tools. Den keeps that standalone mode and adds an optional way for a host application to manage multiple members.
 
-This implementation uses Cloudflare Workers with Durable Objects and R2:
+- **Separate accounts on one Worker.** The host looks up the active member by hostname. Den checks that the member owns the selected SQLite-backed Durable Object. A handle change leaves the member’s repository in place.
+- **Per-member authorization.** Den signs service requests with the selected member’s key and refreshes permissions within that account. The host can revoke one tracked app connection without signing the member out of other sessions.
+- **Scheduled reads.** A trusted scheduler can fetch one page of a member’s timeline or notifications from the Bluesky AppView. The host must authorize each read. This helper has no public HTTP endpoint.
+- **Federation and reconnects.** Den tracks relay checks separately for each account and provider, limits how much history a subscriber can replay at once, and closes the member’s streams on deactivation.
 
-- **Worker** – Stateless edge handler for routing, authentication, and DID document serving
-- **Durable Object** – Single-instance SQLite storage for your AT Protocol repository
-- **R2** – Object storage for blobs (images, videos)
+The fork also corrects conditional writes, local handle resolution, and sign-out discovery. See the [fork history](FORK.md) for individual changes and tests.
 
-The result is a PDS that runs at the edge with no servers to manage, automatic scaling, and pay-per-use pricing.
+## Integrating Den
 
-## Quick Start
+The host application manages the member directory, provisions credentials, and decides when access ends. Den handles repository operations and synchronization. Cloudflare R2 stores media such as images and video.
+
+Start with the [member routing example](packages/pds/test/fixtures/pds-worker/members.ts) and the [integration notes](plans/in-progress/den-maintenance.md). The example uses temporary test data. For member mode, use a separate Durable Object namespace and build the [PDS](packages/pds/) and [OAuth provider](packages/oauth-provider/) from the same revision.
+
+## Build and test locally
+
+Use Node.js 26 and the pnpm version specified in [package.json](package.json).
 
 ```bash
-npm create pds
+git clone https://github.com/coywolf-llc/den.git
+cd den
+pnpm install --frozen-lockfile
+pnpm build
+pnpm check
+pnpm test
 ```
 
-This scaffolds a new project, installs dependencies, and runs the setup wizard. See the [PDS package documentation](./packages/pds/) for detailed setup and configuration.
-
-## Before You Get Started
-
-Before running your PDS, you'll need:
-
-1. **A Cloudflare account** – Sign up at [cloudflare.com](https://cloudflare.com) if you don't have one
-2. **Your domain added to Cloudflare** – Add the domain you plan to use for your PDS to your Cloudflare account:
-   - Log into the Cloudflare dashboard
-   - Click "Add a site" and enter your domain
-   - Follow the instructions to update your domain's nameservers to point to Cloudflare
-   - Wait for DNS propagation (usually a few minutes, can take up to 24 hours)
-
-Once your domain is active in Cloudflare, you can proceed with the setup wizard.
-
-## Packages
-
-| Package                                                   | Description                                                                            |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [`@getcirrus/pds`](./packages/pds/)                       | The PDS implementation – handles repository operations, federation, OAuth, and the CLI |
-| [`@getcirrus/oauth-provider`](./packages/oauth-provider/) | OAuth 2.1 provider for "Login with Bluesky"                                            |
-| [`create-pds`](./packages/create-pds/)                    | Scaffolding CLI to create new PDS projects                                             |
-
-## Status
-
-⚠️ **This is experimental beta software under active development.** While the core features are functional and account migration has been tested, this PDS implementation is still being refined. Breaking changes may occur, and not all edge cases have been discovered. Consider backing up important data before migrating a primary account.
-
-Core features currently working:
-
-- Repository operations (create, read, update, delete records)
-- Federation (sync, firehose, blob storage)
-- OAuth 2.1 provider (PKCE, DPoP, PAR)
-- Account migration from existing PDS (tested and verified)
-- Account migration to another PDS (stateless token generation)
-- Passkey authentication for passwordless login
-
-See the [PDS documentation](./packages/pds/) for current limitations and roadmap.
-
-## Key Safety
-
-Your signing key controls your identity. Cloudflare secrets cannot be retrieved after they're set, so backing up your key during setup is critical.
-
-### During Setup
-
-When you run `pds init`, you'll be prompted to back up your signing key. Store it somewhere safe – a password manager, encrypted backup, or similar.
-
-When you migrate a `did:plc` account with `pds identity`, you'll also be offered a recovery key. It lets you take back your identity if your PDS is lost or compromised. Keep it offline, separate from your signing key.
-
-### Key Recovery
-
-If you've cloned to a new machine and see the "Key Recovery Required" error:
-
-1. **Restore from backup** – If you backed up your key (recommended), add it to `.dev.vars`:
-   ```
-   SIGNING_KEY=your-backed-up-key-here
-   ```
-2. **Run init again** – `pds init` will detect the local key and continue
-
-### If You've Lost Your Key
-
-**For did:web users:**
-
-- Generate a new key by clearing `.dev.vars` and re-running `pds init`
-- Old signatures become unverifiable – followers may see warnings
-- Your identity continues, but there's no cryptographic proof of continuity
-
-**For did:plc users:**
-
-- Your signing key is also one of your DID's rotation keys, so while your deployed PDS is still running it can update your identity. Run `pds rotation-keys` to add a recovery key if you don't have one
-- If you have a recovery key, you can use it to point your DID at a new signing key. See [Rotation and Recovery Keys](./packages/pds/README.md#rotation-and-recovery-keys)
-- Without a recovery key or a running PDS, you'll need to start a new identity
-
-## Requirements
-
-- Cloudflare account with R2 enabled
-- A domain you control (for your handle and DID)
-
-## Resources
-
-- [AT Protocol Documentation](https://atproto.com)
-- [Bluesky](https://bsky.app)
-- [Cloudflare Workers](https://developers.cloudflare.com/workers/)
+These commands build and test the workspace locally. Before migrating an account, back up its data and signing key. For `did:plc` accounts, review [rotation and recovery keys](packages/pds/README.md#rotation-and-recovery-keys) and store the recovery key separately.
 
 ## License
 
-MIT. © Matt Kane (@ascorbic)
+[MIT](LICENSE). Copyright for Cirrus belongs to Matt Kane and the Cirrus contributors. Changes in this fork are copyright © 2026 Coywolf LLC and the Den contributors.
