@@ -18,12 +18,12 @@
 
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { SyncerInbox } from "@getcirrus/space-conformance";
+import type { SyncerInbox } from "@coywolf/den-space-conformance";
 import {
 	KeypairIdentityProvider,
 	createSyncerInbox,
 	type SyncerInboxHandle,
-} from "@getcirrus/space-conformance/full";
+} from "@coywolf/den-space-conformance/full";
 
 export interface HarnessServices {
 	identities: KeypairIdentityProvider;

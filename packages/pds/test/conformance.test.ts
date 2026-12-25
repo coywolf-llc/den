@@ -1,7 +1,7 @@
 /**
  * The conformance suite run against the real, integrated PDS worker.
  *
- * This complements the in-process space-routes run in @getcirrus/spaces:
+ * This complements the in-process space-routes run in @coywolf/den-spaces:
  * here the target is the whole worker (discovery document, blob endpoints,
  * space routes together), so the operator-tier checks — including blob
  * isolation, which needs com.atproto.repo.uploadBlob and
@@ -17,8 +17,8 @@ import {
 	ALPHA_BUILD,
 	filterCatalog,
 	runChecks,
-} from "@getcirrus/space-conformance";
-import { fullCatalog } from "@getcirrus/space-conformance/full";
+} from "@coywolf/den-space-conformance";
+import { fullCatalog } from "@coywolf/den-space-conformance/full";
 import { env, worker } from "./helpers";
 
 describe("conformance suite vs the integrated PDS", () => {
@@ -46,7 +46,7 @@ describe("conformance suite vs the integrated PDS", () => {
 					target: {
 						origin: `https://${env.PDS_HOSTNAME}`,
 						did: env.DID,
-						implementation: "cirrus-pds",
+						implementation: "den-pds",
 					},
 					fetch: fetchAdapter,
 					operator: {

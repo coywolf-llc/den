@@ -362,7 +362,7 @@ export type SpaceScopeCheck = {
 /**
  * Whether granted permissions allow a space operation. Since the
  * 2026-11-12 alpha, `@atproto/oauth-scopes` takes the space and the
- * operation as separate arguments; this keeps Cirrus's callers on one
+ * operation as separate arguments; this keeps Den's callers on one
  * shape across alpha builds.
  */
 export function allowsSpace(

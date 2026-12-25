@@ -3,7 +3,7 @@ title: Back up your signing key
 description: How to back up the signing key, how to restore it, and what to do if it is lost.
 ---
 
-The signing key is the irreplaceable part of a Cirrus deployment. Everything else — the Worker code, the Durable Object's storage, the R2 bucket, the DNS records — can be reconstructed. The signing key cannot. For the conceptual background, see [Identity and your signing key](/concepts/identity/).
+The signing key is the irreplaceable part of a Den deployment. Everything else — the Worker code, the Durable Object's storage, the R2 bucket, the DNS records — can be reconstructed. The signing key cannot. For the conceptual background, see [Identity and your signing key](/concepts/identity/).
 
 This guide covers backup, restore, and recovery in practical terms.
 
@@ -63,7 +63,7 @@ If the DID has a recovery key, rotate the signing key:
 1. Generate a new signing key (`pds secret key`).
 2. Use the recovery key to sign a PLC operation that swaps the active signing key.
 3. Submit the operation to `plc.directory`.
-4. Update Cirrus with the new key (`pds init --production`).
+4. Update Den with the new key (`pds init --production`).
 
 The DID is preserved. Cryptographic continuity holds.
 
@@ -75,7 +75,7 @@ Otherwise the DID is unrecoverable. The only path forward is starting a fresh id
 
 ### did:web
 
-The domain itself is the recovery mechanism. Cirrus serves the DID document from the Worker at `https://<domain>/.well-known/did.json`, so rotating the key is a configuration change:
+The domain itself is the recovery mechanism. Den serves the DID document from the Worker at `https://<domain>/.well-known/did.json`, so rotating the key is a configuration change:
 
 1. Generate a new keypair (`pds secret key`).
 2. Update `SIGNING_KEY` (a Worker secret) and `SIGNING_KEY_PUBLIC` (a `var` in `wrangler.jsonc`) with the new values.

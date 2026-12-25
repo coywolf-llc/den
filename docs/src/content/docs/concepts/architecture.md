@@ -1,9 +1,9 @@
 ---
-title: How Cirrus is built
+title: How Den is built
 description: The Worker, the Durable Object, and R2 — what each component does and why the stack looks this way.
 ---
 
-Cirrus runs as a single Cloudflare Worker backed by a Durable Object and an R2 bucket. There are no other moving parts.
+Den runs as a single Cloudflare Worker backed by a Durable Object and an R2 bucket. There are no other moving parts.
 
 ## The components
 
@@ -26,7 +26,7 @@ The dataflow for a blob upload is similar, except the bytes are streamed to R2 b
 
 The repository is a serial data structure: every commit signs a new tree root, and commits must be ordered. A single Durable Object guarantees serial access without any locking machinery. SQLite inside the Durable Object provides transactions and durability for free.
 
-This is also the reason Cirrus is single-user. A multi-tenant PDS would need either a Durable Object per account (workable, but with a fan-out cost on cross-account operations) or a different storage model entirely.
+In standalone mode one deployment serves one account. In member mode a trusted host resolves the active member for each request and Den checks the selected object’s ownership.
 
 ## Why no separate database
 
@@ -42,10 +42,10 @@ Blobs need cheap, large, content-addressed storage. R2 is built for exactly that
 - **It does not store sessions.** Session JWTs are signed and verified statelessly. No server-side session table.
 - **It does not run cron jobs.** All state changes are triggered by incoming requests.
 
-## What sits outside Cirrus
+## What sits outside Den
 
-- **The Bluesky AppView (`api.bsky.app`)** serves social reads. Cirrus proxies any unknown XRPC method to it using a service JWT signed by the account.
-- **A relay** (Bluesky operates one) subscribes to the firehose and aggregates it with other PDSes. Cirrus does not need to know about specific relays — any relay can subscribe to `com.atproto.sync.subscribeRepos`.
+- **The Bluesky AppView (`api.bsky.app`)** serves social reads. Den proxies any unknown XRPC method to it using a service JWT signed by the account.
+- **A relay** (Bluesky operates one) subscribes to the firehose and aggregates it with other PDSes. Den does not need to know about specific relays — any relay can subscribe to `com.atproto.sync.subscribeRepos`.
 - **The PLC directory (`plc.directory`)** stores `did:plc` documents. Identity operations on a `did:plc` account write to PLC, not to the PDS.
 
 ## The repository on disk
@@ -62,10 +62,10 @@ The repository is recovered from the block store on every cold start. The Durabl
 
 ## What about cold starts
 
-Cloudflare Workers and Durable Objects both cold-start. For Cirrus the practical effect is a single-digit-millisecond delay on the first request after idle. This is invisible to the Bluesky app and to the firehose subscriber, which both reconnect transparently.
+Cloudflare Workers and Durable Objects both cold-start. For Den the practical effect is a single-digit-millisecond delay on the first request after idle. This is invisible to the Bluesky app and to the firehose subscriber, which both reconnect transparently.
 
 ## What this stack does not handle
 
 - **Disaster recovery between Cloudflare regions.** Durable Objects are single-region. If Cloudflare loses the region, the account is unavailable until the region recovers. The signing key (held by the account owner, not by Cloudflare) and the latest CAR export are the recovery floor.
-- **Multi-tenant accounts.** One Cirrus deploy serves one DID.
+- **Public account registration.** One Den deploy serves one DID.
 - **Long-running background tasks.** Workers and Durable Objects are request-driven. There are no nightly jobs.

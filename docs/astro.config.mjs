@@ -4,13 +4,12 @@ import starlight from "@astrojs/starlight";
 
 // https://astro.build/config
 export default defineConfig({
-	site: "https://cirrus.cloud",
 
 	integrations: [
 		starlight({
-			title: "Cirrus",
+			title: "Den",
 			description:
-				"The lightest PDS in the Atmosphere. A single-user AT Protocol Personal Data Server that runs on a Cloudflare Worker.",
+				"Coywolf’s AT Protocol personal data server for Cloudflare Workers.",
 			logo: {
 				src: "./src/assets/cloud.svg",
 				alt: "",
@@ -19,11 +18,11 @@ export default defineConfig({
 				{
 					icon: "github",
 					label: "GitHub",
-					href: "https://github.com/ascorbic/cirrus",
+					href: "https://github.com/coywolf-llc/den",
 				},
 			],
 			editLink: {
-				baseUrl: "https://github.com/ascorbic/cirrus/edit/main/docs/",
+				baseUrl: "https://github.com/coywolf-llc/den/edit/main/docs/",
 			},
 			sidebar: [
 				{
@@ -43,7 +42,7 @@ export default defineConfig({
 							label: "The AT Protocol in 5 minutes",
 							slug: "concepts/atproto",
 						},
-						{ label: "How Cirrus is built", slug: "concepts/architecture" },
+						{ label: "How Den is built", slug: "concepts/architecture" },
 						{
 							label: "Identity and your signing key",
 							slug: "concepts/identity",
@@ -111,7 +110,7 @@ export default defineConfig({
 					label: "Reference",
 					items: [
 						{ label: "pds CLI", slug: "reference/pds-cli" },
-						{ label: "create-pds CLI", slug: "reference/create-pds-cli" },
+						{ label: "create-den CLI", slug: "reference/create-pds-cli" },
 						{
 							label: "Environment variables",
 							slug: "reference/environment-variables",

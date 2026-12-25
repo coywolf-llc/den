@@ -2,14 +2,14 @@
  * SpaceDurableObject – one instance per space, addressed by
  * `idFromName(spaceUri)`.
  *
- * Holds everything Cirrus knows about that space: the operator's
+ * Holds everything Den knows about that space: the operator's
  * permissioned repo (records, oplog, LtHash state, blob references) and,
  * when the operator is the authority, the space's policy, member list,
  * writer set (sequenced by space revision) and notification registrations.
  * Both roles share the outbound notification queue, and the replay and
  * revocation tables for tokens presented against the space.
  *
- * Constraints inherited from the Cirrus architecture:
+ * Constraints inherited from the Den architecture:
  * - No R2 I/O in here, ever. Blobs are the Worker's job.
  * - No key material in here except through
  *   {@link SpaceHostConfig.getKeypair}, used only for outbound notification

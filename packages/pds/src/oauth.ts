@@ -1,7 +1,7 @@
 /**
  * OAuth 2.1 integration for the PDS
  *
- * Connects the @getcirrus/oauth-provider package with the PDS
+ * Connects the @coywolf/den-oauth-provider package with the PDS
  * by providing storage through Durable Objects and user authentication
  * through the existing session system.
  */
@@ -12,12 +12,12 @@ import { waitUntil } from "cloudflare:workers";
 import {
 	ATProtoOAuthProvider,
 	createAtcutePermissionSetResolver,
-} from "@getcirrus/oauth-provider";
+} from "@coywolf/den-oauth-provider";
 import type {
 	OAuthStorage,
 	LexiconPermissionSet,
 	PermissionSetResolver,
-} from "@getcirrus/oauth-provider";
+} from "@coywolf/den-oauth-provider";
 import {
 	CompositeDidDocumentResolver,
 	PlcDidDocumentResolver,
@@ -188,7 +188,7 @@ export function createOAuthApp() {
 		);
 	});
 
-	// JWKS endpoint (empty — Cirrus signs tokens with HS256)
+	// JWKS endpoint (empty — Den signs tokens with HS256)
 	oauth.get("/oauth/jwks", (c) => {
 		const provider = getProvider(c.env);
 		return provider.handleJwks();
@@ -227,9 +227,9 @@ export function createOAuthApp() {
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Cirrus Authorization</title>
-	<meta name="description" content="Cirrus PDS authorization page. Open this link in your browser to continue.">
-	<meta property="og:title" content="Cirrus Authorization">
+	<title>Den Authorization</title>
+	<meta name="description" content="Den PDS authorization page. Open this link in your browser to continue.">
+	<meta property="og:title" content="Den Authorization">
 	<meta property="og:description" content="Open this link in your browser to continue.">
 </head>
 <body>

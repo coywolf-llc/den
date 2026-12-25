@@ -1,5 +1,5 @@
 {
-	"name": "@getcirrus/space-conformance",
+	"name": "@coywolf/den-space-conformance",
 	"version": "0.2.0",
 	"description": "Black-box conformance suite for atproto spaces implementations (beta)",
 	"type": "module",
@@ -28,10 +28,10 @@
 	},
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/ascorbic/cirrus.git",
+		"url": "git+https://github.com/coywolf-llc/den.git",
 		"directory": "packages/space-conformance"
 	},
-	"homepage": "https://github.com/ascorbic/cirrus",
+	"homepage": "https://github.com/coywolf-llc/den",
 	"keywords": [
 		"atproto",
 		"spaces",

@@ -283,7 +283,7 @@ export function createSpaceRoutes(host: SpaceRoutesHost): Hono {
 
 	/**
 	 * Verify a space credential addressed to this host. Every audience is
-	 * the operator DID: Cirrus serves only the operator's repos, and hosts
+	 * the operator DID: Den serves only the operator's repos, and hosts
 	 * only spaces under the operator's authority.
 	 */
 	async function credentialAuth(c: Context, ref: SpaceRef): Promise<void> {

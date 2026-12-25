@@ -51,7 +51,7 @@ function transitiveChanges(
 	target: RegistryRelease,
 ): TransitiveChange[] {
 	if (fromPdsVersion === target.version) return [];
-	return Object.entries(target.cirrusDependencies).flatMap(
+	return Object.entries(target.denDependencies).flatMap(
 		([name, toVersion]) => {
 			const fromVersion = fromVersions[name];
 			// The project's own copy can sit on a different version from the one
@@ -212,7 +212,7 @@ export async function createUpgradePlan(
 	const transitiveFrom =
 		pds && from !== undefined
 			? (await resolveRegistryRelease(PDS_PACKAGE, from, fetcher))
-					.cirrusDependencies
+					.denDependencies
 			: project.transitive;
 	const transitive = pds
 		? transitiveChanges(
@@ -301,7 +301,7 @@ export async function createUpgradePlan(
 			repository && pds
 				? `https://github.com/${repository.owner}/${repository.repo}/tree/${PDS_PACKAGE}@${pds.release.version}/${TEMPLATE_DIRECTORY}`
 				: undefined,
-		guidePath: resolve(project.root, ".cirrus", "UPGRADE.md"),
+		guidePath: resolve(project.root, ".den", "UPGRADE.md"),
 		commands: {
 			install: installCommand(project.packageManager),
 			build: script("build"),

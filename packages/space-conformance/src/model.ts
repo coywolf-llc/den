@@ -193,7 +193,7 @@ export interface Target {
 	origin: string;
 	/** The DID whose repos / spaces the target serves. */
 	did: string;
-	/** Free-form implementation label for the report ("cirrus", "reference"). */
+	/** Free-form implementation label for the report ("den", "reference"). */
 	implementation?: string;
 	/**
 	 * The PLC directory did:plc identities resolve against (the target's own

@@ -3,7 +3,7 @@ title: Monitor your PDS
 description: Tools for checking the deployment's health, watching live metrics, and reading logs.
 ---
 
-Cirrus provides three monitoring surfaces: the `pds status` health check, the `pds dashboard` live metrics view, and Cloudflare's built-in observability for the Worker and R2.
+Den provides three monitoring surfaces: the `pds status` health check, the `pds dashboard` live metrics view, and Cloudflare's built-in observability for the Worker and R2.
 
 ## pds status
 
@@ -17,7 +17,7 @@ The output covers:
 
 - **Connectivity** — the PDS responds to `describeServer`.
 - **Handle resolution** — the handle resolves to the configured DID.
-- **DID document** — the DID document points at the Cirrus hostname and the correct public key.
+- **DID document** — the DID document points at the Den hostname and the correct public key.
 - **Repository** — the Durable Object's SQLite is initialised and the latest commit is verified.
 - **Blob count** — number of blobs in R2.
 - **AppView indexing** — the Bluesky AppView has indexed the account.
@@ -45,7 +45,7 @@ The header shows the configured hostname, handle, DID, and account active/inacti
 
 The Cloudflare dashboard provides per-Worker and per-Durable-Object metrics.
 
-**Worker analytics** (Workers & Pages → the Cirrus worker → Analytics & Logs):
+**Worker analytics** (Workers & Pages → the Den worker → Analytics & Logs):
 
 - Request count over time.
 - CPU time distribution.
@@ -85,6 +85,6 @@ For more sophisticated monitoring (uptime checks, external probes), point a serv
 
 ## Reading logs
 
-Cirrus does not emit a stable, documented catalogue of log lines. Request information visible in the Cloudflare dashboard's **Logs** view is the canonical source for inspecting what the Worker is doing in real time. Errors are written with `console.error`; routine requests are visible via Cloudflare's request tracing.
+Den does not emit a stable, documented catalogue of log lines. Request information visible in the Cloudflare dashboard's **Logs** view is the canonical source for inspecting what the Worker is doing in real time. Errors are written with `console.error`; routine requests are visible via Cloudflare's request tracing.
 
 Enable [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) for searchable persistent retention if log inspection beyond the live tail is needed.

@@ -7,7 +7,7 @@ import {
 	type PARData,
 	type TokenData,
 	REFRESH_TOKEN_TTL,
-} from "@getcirrus/oauth-provider";
+} from "@coywolf/den-oauth-provider";
 
 /**
  * A cached permission-set lookup. `stale` means the entry has passed its
@@ -23,7 +23,7 @@ export interface CachedPermissionSet {
 /**
  * SQLite-backed OAuth storage for Cloudflare Durable Objects.
  *
- * Implements the OAuthStorage interface from @getcirrus/oauth-provider,
+ * Implements the OAuthStorage interface from @coywolf/den-oauth-provider,
  * storing OAuth data in SQLite tables within a Durable Object.
  *
  * Extends RpcTarget so the Durable Object can hand it to the Worker as a

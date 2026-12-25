@@ -6,7 +6,7 @@ import { BlockMap, CidSet } from "@atproto/repo";
 import { AccountDurableObject } from "../src/account-do";
 import { SqliteRepoStorage } from "../src/repo/storage";
 import { SqliteOAuthStorage } from "../src/oauth-storage";
-import { REFRESH_TOKEN_TTL } from "@getcirrus/oauth-provider";
+import { REFRESH_TOKEN_TTL } from "@coywolf/den-oauth-provider";
 
 // Helper to create a CID from data
 async function createCid(

@@ -338,7 +338,7 @@ describe("saveKeyBackup", () => {
 		const content = readFileSync(filepath, "utf-8");
 		expect(content).toContain(testKey);
 		expect(content).toContain("alice.example.com");
-		expect(content).toContain("CIRRUS PDS SIGNING KEY BACKUP");
+		expect(content).toContain("DEN PDS SIGNING KEY BACKUP");
 		expect(content).toContain("WARNING: This key controls your identity!");
 	});
 

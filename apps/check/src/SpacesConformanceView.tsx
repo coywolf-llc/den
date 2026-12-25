@@ -33,7 +33,7 @@ import {
 	type CheckContext,
 	type CheckResult,
 	type RunReport,
-} from "@getcirrus/space-conformance";
+} from "@coywolf/den-space-conformance";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getAgent, signOut, signedInDid } from "./lib/oauth";
 

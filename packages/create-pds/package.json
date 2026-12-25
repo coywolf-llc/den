@@ -1,10 +1,10 @@
 {
-	"name": "create-pds",
+	"name": "@coywolf/create-den",
 	"version": "0.1.2",
-	"description": "Create a new Cirrus AT Protocol PDS on Cloudflare Workers",
+	"description": "Create a new Den AT Protocol PDS on Cloudflare Workers",
 	"type": "module",
 	"bin": {
-		"create-pds": "./dist/index.js"
+		"create-den": "./dist/index.js"
 	},
 	"files": [
 		"dist",
@@ -25,10 +25,10 @@
 	},
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/ascorbic/cirrus.git",
+		"url": "git+https://github.com/coywolf-llc/den.git",
 		"directory": "packages/create-pds"
 	},
-	"homepage": "https://github.com/ascorbic/cirrus",
+	"homepage": "https://github.com/coywolf-llc/den",
 	"keywords": [
 		"atproto",
 		"bluesky",

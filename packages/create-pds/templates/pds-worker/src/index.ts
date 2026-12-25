@@ -4,4 +4,4 @@ export {
 	AccountDurableObject,
 	SpaceDurableObject,
 	SpaceIndexDurableObject,
-} from "@getcirrus/pds";
+} from "@coywolf/den";

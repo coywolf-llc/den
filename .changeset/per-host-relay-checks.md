@@ -1,5 +1,5 @@
 ---
-"@getcirrus/pds": patch
+"@coywolf/den": patch
 ---
 
 Relay checks now keep separate deadlines for each account and each relay across restarts. Ordinary writes still check for readers at most every five minutes and request a crawl at most hourly. Both paths respect longer Retry-After delays. Relay requests no longer follow redirects. Use the final relay URL in RELAYS.

@@ -1,15 +1,13 @@
-# create-pds
+# create-den
 
-Scaffold a new [AT Protocol](https://atproto.com) Personal Data Server (PDS) on Cloudflare Workers. Creates a Cirrus PDS project.
+> **Before the first npm release** — Use the [source build](https://github.com/coywolf-llc/den#build-and-test-locally). The registry commands below require published Den packages.
+
+Scaffold a new [AT Protocol](https://atproto.com) Personal Data Server (PDS) on Cloudflare Workers. Creates a Den PDS project.
 
 ## Usage
 
 ```bash
-npm create pds
-# or
-pnpm create pds
-yarn create pds
-bun create pds
+npx @coywolf/create-den@latest
 ```
 
 This will:
@@ -21,7 +19,7 @@ This will:
 ## Options
 
 ```
-create-pds [name]
+create-den [name]
 
 Arguments:
   name                Project name (default: my-pds)
@@ -45,4 +43,4 @@ npm run dev
 
 Your PDS will be running at http://localhost:5173
 
-See the [@getcirrus/pds documentation](https://github.com/ascorbic/cirrus/tree/main/packages/pds) for configuration and deployment instructions.
+See the [@coywolf/den documentation](https://github.com/coywolf-llc/den/tree/main/packages/pds) for configuration and deployment instructions.

@@ -7,7 +7,7 @@ Den is [Coywolf’s](https://github.com/coywolf-llc) independent fork of [CIRRUS
 A personal data server (PDS) stores the records behind an account, including its profile, posts, and follows. When a member publishes a post, Den signs the repository update with that member’s key and makes the change available to the network. Other services can then index the post and show it in feeds.
 
 > [!NOTE]
-> Den is experimental. Dwelling builds from a specific Git commit. The package names still use `@getcirrus`, and `npm create pds` installs the upstream Cirrus project. To try Den, [build it from source](#build-and-test-locally) with test accounts.
+> Den is experimental. Dwelling builds from a specific Git commit. The `@coywolf` packages are currently built from source. [Build and test locally](#build-and-test-locally) using test accounts.
 
 ## What Den adds to CIRRUS
 
@@ -26,6 +26,17 @@ The host application manages the member directory, provisions credentials, and d
 
 Start with the [member routing example](packages/pds/test/fixtures/pds-worker/members.ts) and the [integration notes](plans/in-progress/den-maintenance.md). The example uses temporary test data. For member mode, use a separate Durable Object namespace and build the [PDS](packages/pds/) and [OAuth provider](packages/oauth-provider/) from the same revision.
 
+## Packages
+
+| Package | Purpose |
+| --- | --- |
+| [`@coywolf/den`](packages/pds/) | Personal data server and `pds` command |
+| [`@coywolf/den-oauth-provider`](packages/oauth-provider/) | OAuth authorization |
+| [`@coywolf/den-spaces`](packages/spaces/) | AT Protocol spaces |
+| [`@coywolf/den-space-conformance`](packages/space-conformance/) | Spaces compatibility tests |
+| [`@coywolf/create-den`](packages/create-pds/) | Standalone project generator |
+| [`@coywolf/upgrade-den`](packages/upgrade-pds/) | Upgrade planning for Den projects |
+
 ## Build and test locally
 
 Use Node.js 26 and the pnpm version specified in [package.json](package.json).
@@ -39,7 +50,11 @@ pnpm check
 pnpm test
 ```
 
-These commands build and test the workspace locally. Before migrating an account, back up its data and signing key. For `did:plc` accounts, review [rotation and recovery keys](packages/pds/README.md#rotation-and-recovery-keys) and store the recovery key separately.
+To inspect a standalone project without installing packages or deploying anything, run `node packages/create-pds/dist/index.js my-den --yes --skip-install --skip-init --skip-git` in the checkout. The generated project pins the Den version used to build the generator. Installing it from npm requires that version to be published.
+
+[Maintainer release checklist](RELEASING.md) · [Upstream policy](FORK.md)
+
+Before migrating an account, back up its data and signing key. For `did:plc` accounts, review [rotation and recovery keys](packages/pds/README.md#rotation-and-recovery-keys) and store the recovery key separately.
 
 ## License
 

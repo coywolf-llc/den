@@ -2,14 +2,15 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import pds from "../../pds/package.json" with { type: "json" };
 import { tmpdir } from "node:os";
 
 const CLI_PATH = join(__dirname, "..", "dist", "index.js");
-const TEST_DIR = join(tmpdir(), "create-pds-test-" + Date.now());
+const TEST_DIR = join(tmpdir(), "create-den-test-" + Date.now());
 const PROJECT_NAME = "test-pds-project";
 const PROJECT_DIR = join(TEST_DIR, PROJECT_NAME);
 
-describe("create-pds e2e", () => {
+describe("create-den e2e", () => {
 	beforeAll(() => {
 		// Ensure CLI is built
 		execSync("pnpm build", { cwd: join(__dirname, "..") });
@@ -59,13 +60,13 @@ describe("create-pds e2e", () => {
 		);
 
 		expect(packageJson.name).toBe(PROJECT_NAME);
-		expect(packageJson.dependencies["@getcirrus/pds"]).toBeDefined();
+		expect(packageJson.dependencies).toEqual({ "@coywolf/den": pds.version });
 	});
 
 	it("includes correct worker entry point", () => {
 		const indexTs = readFileSync(join(PROJECT_DIR, "src/index.ts"), "utf-8");
 
-		expect(indexTs).toContain("@getcirrus/pds");
+		expect(indexTs).toContain("@coywolf/den");
 		expect(indexTs).toContain("AccountDurableObject");
 	});
 

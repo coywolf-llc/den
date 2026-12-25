@@ -1,5 +1,5 @@
 /**
- * @getcirrus/spaces – atproto spaces engine (beta) for Cloudflare Workers.
+ * @coywolf/den-spaces – atproto spaces engine (beta) for Cloudflare Workers.
  *
  * All space state is isolated from the public repository: breaking
  * protocol changes are absorbed by wiping space data (`pds spaces reset`),

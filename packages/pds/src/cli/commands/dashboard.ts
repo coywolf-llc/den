@@ -575,7 +575,7 @@ function renderDashboard(
 		: pc.yellow("\u25cb") + " " + pc.yellow("INACTIVE");
 	lines.push("");
 	lines.push(
-		`${indent}${pc.bold("\u2601  CIRRUS")}  ${pc.dim("\u00b7")}  ${pc.cyan(config.hostname)}  ${pc.dim("\u00b7")}  ${pc.dim("v" + config.version)}`,
+		`${indent}${pc.bold("DEN")}  ${pc.dim("\u00b7")}  ${pc.cyan(config.hostname)}  ${pc.dim("\u00b7")}  ${pc.dim("v" + config.version)}`,
 	);
 	lines.push(
 		`${indent}   ${pc.white("@" + config.handle)}  ${pc.dim("\u00b7")}  ${pc.dim(config.did)}  ${pc.dim("\u00b7")}  ${accountDot}`,

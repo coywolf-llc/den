@@ -8,7 +8,7 @@ import { DidResolver } from "./did-resolver";
 import { getAtprotoServiceEndpoint } from "@atcute/identity";
 import { isDid, parseResourceUri } from "@atcute/lexicons/syntax";
 import { createServiceJwt, getSigningKeypair } from "./service-auth";
-import { ScopeMissingError, permissionsFor } from "@getcirrus/oauth-provider";
+import { ScopeMissingError, permissionsFor } from "@coywolf/den-oauth-provider";
 import { verifyAccessToken, TokenExpiredError } from "./session";
 import { getProvider } from "./oauth";
 import type { PDSEnv } from "./types";

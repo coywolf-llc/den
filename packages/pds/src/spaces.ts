@@ -1,7 +1,7 @@
 /**
  * Atproto spaces (alpha) — PDS integration.
  *
- * The engine lives in @getcirrus/spaces; this module supplies the
+ * The engine lives in @coywolf/den-spaces; this module supplies the
  * account-specific pieces: the concrete Durable Object classes, the host
  * adapter (operator identity, DID resolution, session auth, record
  * validation), and the user's-PDS role endpoint getDelegationToken.
@@ -23,7 +23,7 @@ import {
 	spaceBlobRootPrefix,
 	spaceErrorStatus,
 	spaceScopeNeededFor,
-} from "@getcirrus/spaces";
+} from "@coywolf/den-spaces";
 import type {
 	SpaceHostConfig,
 	SpaceRoutesHost,
@@ -31,8 +31,8 @@ import type {
 	SpaceSessionAuth,
 	SpaceStub,
 	SpaceIndexStub,
-} from "@getcirrus/spaces";
-import { allowsSpace, permissionsFor } from "@getcirrus/oauth-provider";
+} from "@coywolf/den-spaces";
+import { allowsSpace, permissionsFor } from "@coywolf/den-oauth-provider";
 import { getProvider } from "./oauth.js";
 import { verifyAccessToken, TokenExpiredError } from "./session.js";
 import { InvalidRecordError, validator } from "./validation.js";

@@ -4,82 +4,84 @@ import { resolveRegistryRelease } from "../src/registry.js";
 import { jsonResponse, requestUrl } from "./helpers.js";
 
 describe("resolveRegistryRelease", () => {
-	it("resolves a dist-tag to a version, repository, and exact Cirrus dependencies", async () => {
+	it("resolves a dist-tag to a version, repository, and exact Den dependencies", async () => {
 		const requested: string[] = [];
 		const fetcher: typeof fetch = async (input) => {
 			requested.push(requestUrl(input).href);
 			return jsonResponse({
-				name: "@getcirrus/pds",
+				name: "@coywolf/den",
 				version: "0.19.0",
 				repository: {
 					type: "git",
-					url: "git+https://github.com/ascorbic/cirrus.git",
+					url: "git+https://github.com/coywolf-llc/den.git",
 					directory: "packages/pds",
 				},
 				dependencies: {
-					"@getcirrus/oauth-provider": "0.6.0",
-					"@getcirrus/spaces": "0.1.0",
+					"@coywolf/den-oauth-provider": "0.6.0",
+					"@coywolf/den-spaces": "0.1.0",
 					hono: "^4.11.3",
+					"@coywolf/unrelated": "1.0.0",
+					"@coywolf/den-other": "1.0.0",
 				},
 			});
 		};
 
 		const release = await resolveRegistryRelease(
-			"@getcirrus/pds",
+			"@coywolf/den",
 			"latest",
 			fetcher,
 		);
 
 		expect(requested).toEqual([
-			"https://registry.npmjs.org/@getcirrus%2Fpds/latest",
+			"https://registry.npmjs.org/@coywolf%2Fden/latest",
 		]);
 		expect(release).toEqual({
-			name: "@getcirrus/pds",
+			name: "@coywolf/den",
 			version: "0.19.0",
 			repository: {
-				owner: "ascorbic",
-				repo: "cirrus",
+				owner: "coywolf-llc",
+				repo: "den",
 				directory: "packages/pds",
 			},
-			cirrusDependencies: {
-				"@getcirrus/oauth-provider": "0.6.0",
-				"@getcirrus/spaces": "0.1.0",
+			denDependencies: {
+				"@coywolf/den-oauth-provider": "0.6.0",
+				"@coywolf/den-spaces": "0.1.0",
 			},
 		});
 	});
 
-	it("ignores Cirrus dependencies that are not exact versions", async () => {
+	it("ignores Den dependencies that are not exact versions", async () => {
 		const release = await resolveRegistryRelease(
-			"@getcirrus/pds",
+			"@coywolf/den",
 			"0.2.0",
 			async () =>
 				jsonResponse({
-					name: "@getcirrus/pds",
+					name: "@coywolf/den",
 					version: "0.2.0",
-					dependencies: { "@getcirrus/oauth-provider": "workspace:*" },
+					dependencies: { "@coywolf/den-oauth-provider": "workspace:*" },
 				}),
 		);
 
-		expect(release.cirrusDependencies).toEqual({});
+		expect(release.denDependencies).toEqual({});
 		expect(release.repository).toBeUndefined();
 	});
 
 	it("reports a tag npm does not know", async () => {
 		await expect(
 			resolveRegistryRelease(
-				"@getcirrus/pds",
+				"@coywolf/den",
 				"nope",
 				async () =>
 					new Response("not found", { status: 404, statusText: "Not Found" }),
 			),
 		).rejects.toThrow(
-			"npm could not resolve @getcirrus/pds@nope (404 Not Found).",
+			"npm could not resolve @coywolf/den@nope (404 Not Found).",
 		);
 	});
 
 	it("rejects metadata for a different package", async () => {
 		await expect(
-			resolveRegistryRelease("@getcirrus/pds", "latest", async () =>
+			resolveRegistryRelease("@coywolf/den", "latest", async () =>
 				jsonResponse({ name: "other", version: "1.0.0" }),
 			),
 		).rejects.toThrow("npm returned invalid metadata");

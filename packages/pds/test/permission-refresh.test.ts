@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { LexiconPermissionSet } from "@getcirrus/oauth-provider";
+import type { LexiconPermissionSet } from "@coywolf/den-oauth-provider";
 import { createCachedPermissionSetResolver } from "../src/oauth";
 import { env } from "./helpers";
 

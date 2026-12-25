@@ -309,14 +309,14 @@ export function OAuthFlowView(props: {
 		<div class="min-h-dvh flex flex-col">
 			<header class="px-6 py-4 flex items-center justify-between text-sm border-b border-line">
 				<a href="/" class="flex items-center gap-2">
-					<span aria-hidden>☁️</span>
+					<span aria-hidden>Den</span>
 					<span class="font-bold tracking-[0.2em]">CHECK</span>
 				</a>
 				<a
-					href="https://github.com/ascorbic/cirrus"
+					href="https://github.com/coywolf-llc/den"
 					class="text-faint hover:text-ink"
 				>
-					ascorbic/cirrus
+					coywolf-llc/den
 				</a>
 			</header>
 

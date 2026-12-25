@@ -30,7 +30,7 @@ describe("validateOptions", () => {
 		expect(() => validateOptions({ ...options, from: "0.18.0" })).not.toThrow();
 		for (const from of ["latest", "^0.18.0", "0.18", ""]) {
 			expect(() => validateOptions({ ...options, from })).toThrow(
-				"--from takes the exact @getcirrus/pds version",
+				"--from takes the exact @coywolf/den version",
 			);
 		}
 	});

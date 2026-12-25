@@ -1,7 +1,7 @@
 /**
  * Identity XRPC endpoints for outbound migration
  *
- * These endpoints allow migrating FROM Cirrus to another PDS.
+ * These endpoints allow migrating FROM Den to another PDS.
  *
  * Flow:
  * 1. New PDS calls requestPlcOperationSignature (after user authenticates)
@@ -214,7 +214,7 @@ export async function getRecommendedDidCredentials(
  * Request a PLC operation signature for outbound migration.
  *
  * In Bluesky's implementation, this sends an email with a token.
- * In Cirrus, we're single-user with no email, so we just return success.
+ * In Den, we're single-user with no email, so we just return success.
  * The user gets the token via `pds migrate-token` CLI.
  *
  * Endpoint: POST com.atproto.identity.requestPlcOperationSignature
@@ -222,7 +222,7 @@ export async function getRecommendedDidCredentials(
 export async function requestPlcOperationSignature(
 	c: Context<AuthedAppEnv>,
 ): Promise<Response> {
-	// For Cirrus, we don't send emails - the user gets the token via CLI.
+	// For Den, we don't send emails - the user gets the token via CLI.
 	// Just return success to indicate the request was accepted.
 	// The token is generated on-demand when the user runs `pds migrate-token`.
 	return new Response(null, { status: 200 });

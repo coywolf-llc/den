@@ -25,7 +25,7 @@ import type { DependencyChange } from "../src/types.js";
 const directories: string[] = [];
 
 async function tempDir(): Promise<string> {
-	const directory = await mkdtemp(join(tmpdir(), "upgrade-pds-"));
+	const directory = await mkdtemp(join(tmpdir(), "upgrade-den-"));
 	directories.push(directory);
 	return directory;
 }
@@ -67,9 +67,9 @@ describe("targetSpecifier", () => {
 
 	it("replaces preview builds, git sources, and other ranges with a caret release", () => {
 		for (const specifier of [
-			"https://pkg.pr.new/ascorbic/cirrus/@getcirrus/pds@250",
-			"git+https://github.com/ascorbic/cirrus.git#main",
-			"github:ascorbic/cirrus",
+			"https://pkg.pr.new/coywolf-llc/den/@coywolf/den@250",
+			"git+https://github.com/coywolf-llc/den.git#main",
+			"github:coywolf-llc/den",
 			">=0.18.0",
 			"0.x",
 			"latest",
@@ -95,10 +95,10 @@ describe("targetSpecifier", () => {
 describe("applyDependencyEdits", () => {
 	it("changes only the named dependencies and keeps the file's formatting", () => {
 		const source =
-			'{\n  "dependencies": { "@getcirrus/pds": "^0.18.0", "hono": "^4.0.0" },\n  "devDependencies": { "wrangler": "^4.54.0" }\n}\n';
+			'{\n  "dependencies": { "@coywolf/den": "^0.18.0", "hono": "^4.0.0" },\n  "devDependencies": { "wrangler": "^4.54.0" }\n}\n';
 		const changes: DependencyChange[] = [
 			{
-				name: "@getcirrus/pds",
+				name: "@coywolf/den",
 				section: "dependencies",
 				from: "^0.18.0",
 				to: "^0.19.0",
@@ -108,7 +108,7 @@ describe("applyDependencyEdits", () => {
 		];
 
 		expect(applyDependencyEdits(source, changes)).toBe(
-			'{\n  "dependencies": { "@getcirrus/pds": "^0.19.0", "hono": "^4.0.0" },\n  "devDependencies": { "wrangler": "^4.54.0" }\n}\n',
+			'{\n  "dependencies": { "@coywolf/den": "^0.19.0", "hono": "^4.0.0" },\n  "devDependencies": { "wrangler": "^4.54.0" }\n}\n',
 		);
 	});
 });
@@ -174,16 +174,16 @@ describe("package manager commands", () => {
 });
 
 describe("loadProject", () => {
-	it("collects direct Cirrus dependencies with their installed versions", async () => {
+	it("collects direct Den dependencies with their installed versions", async () => {
 		const root = await createProject(
 			{
 				packageManager: "pnpm@11.24.0",
-				dependencies: { "@getcirrus/pds": "^0.17.0", hono: "^4.0.0" },
-				devDependencies: { "@getcirrus/oauth-provider": "0.5.0" },
+				dependencies: { "@coywolf/den": "^0.17.0", hono: "^4.0.0" },
+				devDependencies: { "@coywolf/den-oauth-provider": "0.5.0" },
 			},
 			{
-				"@getcirrus/pds": "0.17.1",
-				"@getcirrus/oauth-provider": "0.5.0",
+				"@coywolf/den": "0.17.1",
+				"@coywolf/den-oauth-provider": "0.5.0",
 				hono: "4.11.3",
 			},
 		);
@@ -193,13 +193,13 @@ describe("loadProject", () => {
 		expect(project.packageManager).toBe("pnpm");
 		expect(project.dependencies).toEqual([
 			{
-				name: "@getcirrus/pds",
+				name: "@coywolf/den",
 				section: "dependencies",
 				specifier: "^0.17.0",
 				installedVersion: "0.17.1",
 			},
 			{
-				name: "@getcirrus/oauth-provider",
+				name: "@coywolf/den-oauth-provider",
 				section: "devDependencies",
 				specifier: "0.5.0",
 				installedVersion: "0.5.0",
@@ -209,8 +209,8 @@ describe("loadProject", () => {
 
 	it("finds the project from a nested directory", async () => {
 		const root = await createProject(
-			{ dependencies: { "@getcirrus/pds": "^0.19.0" } },
-			{ "@getcirrus/pds": "0.19.0" },
+			{ dependencies: { "@coywolf/den": "^0.19.0" } },
+			{ "@coywolf/den": "0.19.0" },
 		);
 		await mkdir(join(root, "src"));
 
@@ -220,17 +220,17 @@ describe("loadProject", () => {
 		expect(project.dependencies).toHaveLength(1);
 	});
 
-	it("rejects a project that does not depend on @getcirrus/pds", async () => {
+	it("rejects a project that does not depend on @coywolf/den", async () => {
 		const root = await createProject({ dependencies: { hono: "^4.0.0" } }, {});
 
 		await expect(loadProject(root)).rejects.toThrow(
-			"does not declare @getcirrus/pds",
+			"does not declare @coywolf/den",
 		);
 	});
 
 	it("asks for an install when the package is missing from node_modules", async () => {
 		const root = await createProject(
-			{ dependencies: { "@getcirrus/pds": "^0.19.0" } },
+			{ dependencies: { "@coywolf/den": "^0.19.0" } },
 			{},
 		);
 
@@ -242,7 +242,7 @@ describe("loadProject", () => {
 
 describe("writeDependenciesAndInstall", () => {
 	const change: DependencyChange = {
-		name: "@getcirrus/pds",
+		name: "@coywolf/den",
 		section: "dependencies",
 		from: "^0.18.0",
 		to: "^0.19.0",
@@ -254,9 +254,9 @@ describe("writeDependenciesAndInstall", () => {
 		const root = await createProject(
 			{
 				packageManager: "pnpm@11.24.0",
-				dependencies: { "@getcirrus/pds": "^0.18.0" },
+				dependencies: { "@coywolf/den": "^0.18.0" },
 			},
-			{ "@getcirrus/pds": "0.18.0" },
+			{ "@coywolf/den": "0.18.0" },
 		);
 		await writeFile(join(root, "pnpm-lock.yaml"), "before\n");
 		return loadProject(root);
@@ -281,7 +281,7 @@ describe("writeDependenciesAndInstall", () => {
 		]);
 		expect(
 			JSON.parse(await readFile(project.packageJsonPath, "utf8")).dependencies,
-		).toEqual({ "@getcirrus/pds": "^0.19.0" });
+		).toEqual({ "@coywolf/den": "^0.19.0" });
 	});
 
 	it("does not install when there is nothing to change", async () => {
@@ -338,7 +338,7 @@ describe("writeDependenciesAndInstall", () => {
 				project,
 				[change],
 				async () => {
-					throw new Error("@getcirrus/pds resolved to 0.18.0.");
+					throw new Error("@coywolf/den resolved to 0.18.0.");
 				},
 				async () => {},
 			),
@@ -368,7 +368,7 @@ describe("detectPackageManager outside a workspace", () => {
 describe("targetSpecifier with project-managed sources", () => {
 	it("leaves patched packages and bare local paths to the project", () => {
 		for (const specifier of [
-			"patch:@getcirrus/pds@npm%3A0.18.0#./pds.patch",
+			"patch:@coywolf/den@npm%3A0.18.0#./pds.patch",
 			"./local/pds",
 			"../pds",
 			"/abs/pds",
@@ -384,36 +384,36 @@ describe("targetSpecifier with project-managed sources", () => {
 	});
 });
 
-describe("loadProject transitive Cirrus packages", () => {
-	it("reads the versions installed beside @getcirrus/pds in a pnpm layout", async () => {
+describe("loadProject transitive Den packages", () => {
+	it("reads the versions installed beside @coywolf/den in a pnpm layout", async () => {
 		const root = await tempDir();
 		await writeJson(join(root, "package.json"), {
-			dependencies: { "@getcirrus/pds": "^0.18.0" },
+			dependencies: { "@coywolf/den": "^0.18.0", "@coywolf/unrelated": "1.0.0" },
 		});
 		const store = join(
 			root,
-			"node_modules/.pnpm/@getcirrus+pds@0.18.0/node_modules/@getcirrus",
+			"node_modules/.pnpm/@coywolf+den@0.18.0/node_modules/@coywolf",
 		);
-		await writeJson(join(store, "pds/package.json"), {
-			name: "@getcirrus/pds",
+		await writeJson(join(store, "den/package.json"), {
+			name: "@coywolf/den",
 			version: "0.18.0",
-			dependencies: { "@getcirrus/oauth-provider": "0.5.0", hono: "^4.0.0" },
+			dependencies: { "@coywolf/den-oauth-provider": "0.5.0", hono: "^4.0.0" },
 		});
-		await writeJson(join(store, "oauth-provider/package.json"), {
-			name: "@getcirrus/oauth-provider",
+		await writeJson(join(store, "den-oauth-provider/package.json"), {
+			name: "@coywolf/den-oauth-provider",
 			version: "0.5.0",
 		});
-		await mkdir(join(root, "node_modules/@getcirrus"), { recursive: true });
+		await mkdir(join(root, "node_modules/@coywolf"), { recursive: true });
 		await symlink(
-			join(store, "pds"),
-			join(root, "node_modules/@getcirrus/pds"),
+			join(store, "den"),
+			join(root, "node_modules/@coywolf/den"),
 			"dir",
 		);
 
 		const project = await loadProject(root);
 
 		expect(project.transitive).toEqual({
-			"@getcirrus/oauth-provider": "0.5.0",
+			"@coywolf/den-oauth-provider": "0.5.0",
 		});
 	});
 
@@ -421,33 +421,33 @@ describe("loadProject transitive Cirrus packages", () => {
 		const root = await tempDir();
 		await writeJson(join(root, "package.json"), {
 			dependencies: {
-				"@getcirrus/pds": "^0.19.0",
-				"@getcirrus/spaces": "0.1.0",
+				"@coywolf/den": "^0.19.0",
+				"@coywolf/den-spaces": "0.1.0",
 			},
 		});
-		await writeJson(join(root, "node_modules/@getcirrus/pds/package.json"), {
-			name: "@getcirrus/pds",
+		await writeJson(join(root, "node_modules/@coywolf/den/package.json"), {
+			name: "@coywolf/den",
 			version: "0.19.0",
 			dependencies: {
-				"@getcirrus/oauth-provider": "0.6.0",
-				"@getcirrus/spaces": "0.1.0",
+				"@coywolf/den-oauth-provider": "0.6.0",
+				"@coywolf/den-spaces": "0.1.0",
 			},
 		});
 		for (const [name, version] of [
-			["oauth-provider", "0.6.0"],
-			["spaces", "0.1.0"],
+			["den-oauth-provider", "0.6.0"],
+			["den-spaces", "0.1.0"],
 		]) {
 			await writeJson(
-				join(root, `node_modules/@getcirrus/${name}/package.json`),
-				{ name: `@getcirrus/${name}`, version },
+				join(root, `node_modules/@coywolf/${name}/package.json`),
+				{ name: `@coywolf/${name}`, version },
 			);
 		}
 
 		const project = await loadProject(root);
 
 		expect(project.transitive).toEqual({
-			"@getcirrus/oauth-provider": "0.6.0",
-			"@getcirrus/spaces": "0.1.0",
+			"@coywolf/den-oauth-provider": "0.6.0",
+			"@coywolf/den-spaces": "0.1.0",
 		});
 	});
 });
@@ -455,8 +455,8 @@ describe("loadProject transitive Cirrus packages", () => {
 describe("writeDependenciesAndInstall interruption", () => {
 	it("holds SIGINT while installing so the restore can run", async () => {
 		const root = await createProject(
-			{ dependencies: { "@getcirrus/pds": "^0.18.0" } },
-			{ "@getcirrus/pds": "0.18.0" },
+			{ dependencies: { "@coywolf/den": "^0.18.0" } },
+			{ "@coywolf/den": "0.18.0" },
 		);
 		const project = await loadProject(root);
 		const before = process.listenerCount("SIGINT");
@@ -466,7 +466,7 @@ describe("writeDependenciesAndInstall interruption", () => {
 			project,
 			[
 				{
-					name: "@getcirrus/pds",
+					name: "@coywolf/den",
 					section: "dependencies",
 					from: "^0.18.0",
 					to: "^0.19.0",
@@ -488,8 +488,8 @@ describe("writeDependenciesAndInstall interruption", () => {
 describe("loadProject production hostname", () => {
 	it("reads PDS_HOSTNAME from the wrangler config", async () => {
 		const root = await createProject(
-			{ dependencies: { "@getcirrus/pds": "^0.19.0" } },
-			{ "@getcirrus/pds": "0.19.0" },
+			{ dependencies: { "@coywolf/den": "^0.19.0" } },
+			{ "@coywolf/den": "0.19.0" },
 		);
 		await writeFile(
 			join(root, "wrangler.jsonc"),
@@ -501,8 +501,8 @@ describe("loadProject production hostname", () => {
 
 	it("has none when the config is missing or the hostname is empty", async () => {
 		const root = await createProject(
-			{ dependencies: { "@getcirrus/pds": "^0.19.0" } },
-			{ "@getcirrus/pds": "0.19.0" },
+			{ dependencies: { "@coywolf/den": "^0.19.0" } },
+			{ "@coywolf/den": "0.19.0" },
 		);
 
 		expect((await loadProject(root)).pdsHostname).toBeUndefined();

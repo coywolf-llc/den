@@ -12,7 +12,7 @@ function project(
 		build: "vite build",
 		deploy: "vite build && wrangler deploy",
 	},
-	transitive: Record<string, string> = { "@getcirrus/oauth-provider": "0.5.0" },
+	transitive: Record<string, string> = { "@coywolf/den-oauth-provider": "0.5.0" },
 ): ProjectState {
 	const packageJson = { scripts };
 	return {
@@ -31,28 +31,28 @@ const pds = (
 	installedVersion: string,
 	specifier = `^${installedVersion}`,
 ): ProjectDependency => ({
-	name: "@getcirrus/pds",
+	name: "@coywolf/den",
 	section: "dependencies",
 	specifier,
 	installedVersion,
 });
 
 const DIRECTORIES: Record<string, string> = {
-	"@getcirrus/pds": "packages/pds",
-	"@getcirrus/oauth-provider": "packages/oauth-provider",
-	"@getcirrus/spaces": "packages/spaces",
+	"@coywolf/den": "packages/pds",
+	"@coywolf/den-oauth-provider": "packages/oauth-provider",
+	"@coywolf/den-spaces": "packages/spaces",
 };
 
 const PDS_DEPENDENCIES: Record<string, Record<string, string>> = {
-	"0.18.0": { "@getcirrus/oauth-provider": "0.5.0" },
+	"0.18.0": { "@coywolf/den-oauth-provider": "0.5.0" },
 	"0.19.0": {
-		"@getcirrus/oauth-provider": "0.6.0",
-		"@getcirrus/spaces": "0.1.0",
+		"@coywolf/den-oauth-provider": "0.6.0",
+		"@coywolf/den-spaces": "0.1.0",
 	},
 };
 
 const CHANGELOGS: Record<string, string> = {
-	"packages/pds": `## 0.19.0\n\n### Minor Changes\n\n- Add spaces.\n\n### Patch Changes\n\n- Updated dependencies [[\`5762e22\`](https://github.com/ascorbic/cirrus/commit/5762e22)]:\n  - @getcirrus/oauth-provider@0.6.0\n\n## 0.18.0\n\n### Minor Changes\n\n- Proxy reports.\n`,
+	"packages/pds": `## 0.19.0\n\n### Minor Changes\n\n- Add spaces.\n\n### Patch Changes\n\n- Updated dependencies [[\`5762e22\`](https://github.com/coywolf-llc/den/commit/5762e22)]:\n  - @coywolf/den-oauth-provider@0.6.0\n\n## 0.18.0\n\n### Minor Changes\n\n- Proxy reports.\n`,
 	"packages/oauth-provider": `## 0.6.0\n\n### Minor Changes\n\n- Add space scopes.\n\n## 0.5.0\n\n### Minor Changes\n\n- Granular scopes.\n`,
 	"packages/spaces": `## 0.1.0\n\n### Minor Changes\n\n- Initial spaces engine.\n`,
 };
@@ -72,11 +72,11 @@ function registry(latest: string, requests: string[] = []): typeof fetch {
 				name,
 				version,
 				repository: {
-					url: "git+https://github.com/ascorbic/cirrus.git",
+					url: "git+https://github.com/coywolf-llc/den.git",
 					directory: DIRECTORIES[name],
 				},
 				dependencies:
-					name === "@getcirrus/pds" ? PDS_DEPENDENCIES[version] : {},
+					name === "@coywolf/den" ? PDS_DEPENDENCIES[version] : {},
 			});
 		}
 		const directory = Object.keys(CHANGELOGS).find((candidate) =>
@@ -93,7 +93,7 @@ describe("createUpgradePlan", () => {
 			project([
 				pds(
 					"0.18.1-pr.230",
-					"https://pkg.pr.new/ascorbic/cirrus/@getcirrus/pds@230",
+					"https://pkg.pr.new/coywolf-llc/den/@coywolf/den@230",
 				),
 			]),
 			"latest",
@@ -111,7 +111,7 @@ describe("createUpgradePlan", () => {
 				[
 					pds("0.18.0"),
 					{
-						name: "@getcirrus/spaces",
+						name: "@coywolf/den-spaces",
 						section: "dependencies",
 						specifier: "^0.1.0",
 						installedVersion: "0.1.0",
@@ -122,12 +122,12 @@ describe("createUpgradePlan", () => {
 			"next",
 			async (input, init) => {
 				const url = requestUrl(input);
-				if (url.pathname === "/@getcirrus%2Fspaces/next") {
+				if (url.pathname === "/@coywolf%2Fden-spaces/next") {
 					return new Response("", { status: 404, statusText: "Not Found" });
 				}
-				if (url.pathname === "/@getcirrus%2Fpds/next") {
+				if (url.pathname === "/@coywolf%2Fden/next") {
 					return registry("0.19.0")(
-						"https://registry.npmjs.org/@getcirrus%2Fpds/latest",
+						"https://registry.npmjs.org/@coywolf%2Fden/latest",
 						init,
 					);
 				}
@@ -136,11 +136,11 @@ describe("createUpgradePlan", () => {
 		);
 
 		expect(plan.dependencies.map((change) => change.name)).toEqual([
-			"@getcirrus/pds",
+			"@coywolf/den",
 		]);
 		expect(plan.skipped).toEqual([
 			{
-				name: "@getcirrus/spaces",
+				name: "@coywolf/den-spaces",
 				specifier: "^0.1.0",
 				reason: "it has no next release on npm",
 			},
@@ -156,7 +156,7 @@ describe("createUpgradePlan", () => {
 
 		expect(plan.dependencies).toEqual([
 			{
-				name: "@getcirrus/pds",
+				name: "@coywolf/den",
 				section: "dependencies",
 				from: "~0.18.0",
 				to: "~0.19.0",
@@ -166,7 +166,7 @@ describe("createUpgradePlan", () => {
 		]);
 	});
 
-	it("follows the Cirrus packages installed through @getcirrus/pds", async () => {
+	it("follows the Den packages installed through @coywolf/den", async () => {
 		const plan = await createUpgradePlan(
 			project([pds("0.18.0")]),
 			"latest",
@@ -175,11 +175,11 @@ describe("createUpgradePlan", () => {
 
 		expect(plan.transitive).toEqual([
 			{
-				name: "@getcirrus/oauth-provider",
+				name: "@coywolf/den-oauth-provider",
 				fromVersion: "0.5.0",
 				toVersion: "0.6.0",
 			},
-			{ name: "@getcirrus/spaces", toVersion: "0.1.0" },
+			{ name: "@coywolf/den-spaces", toVersion: "0.1.0" },
 		]);
 		expect(plan.changelog.map((entry) => entry.body)).toEqual([
 			"Add spaces.",
@@ -188,19 +188,19 @@ describe("createUpgradePlan", () => {
 		]);
 		expect(plan.changelog[1]?.occurrences).toEqual([
 			{
-				packageName: "@getcirrus/oauth-provider",
+				packageName: "@coywolf/den-oauth-provider",
 				version: "0.6.0",
 				category: "minor",
 			},
 		]);
 	});
 
-	it("does not treat a directly declared Cirrus package as transitive", async () => {
+	it("does not treat a directly declared Den package as transitive", async () => {
 		const plan = await createUpgradePlan(
 			project([
 				pds("0.18.0"),
 				{
-					name: "@getcirrus/oauth-provider",
+					name: "@coywolf/den-oauth-provider",
 					section: "dependencies",
 					specifier: "0.5.0",
 					installedVersion: "0.5.0",
@@ -209,12 +209,12 @@ describe("createUpgradePlan", () => {
 			"latest",
 			async (input, init) => {
 				const url = requestUrl(input);
-				if (url.pathname === "/@getcirrus%2Foauth-provider/latest") {
+				if (url.pathname === "/@coywolf%2Fden-oauth-provider/latest") {
 					return jsonResponse({
-						name: "@getcirrus/oauth-provider",
+						name: "@coywolf/den-oauth-provider",
 						version: "0.6.0",
 						repository: {
-							url: "git+https://github.com/ascorbic/cirrus.git",
+							url: "git+https://github.com/coywolf-llc/den.git",
 							directory: "packages/oauth-provider",
 						},
 					});
@@ -228,19 +228,19 @@ describe("createUpgradePlan", () => {
 			"0.6.0",
 		]);
 		expect(plan.transitive).toEqual([
-			{ name: "@getcirrus/spaces", toVersion: "0.1.0" },
+			{ name: "@coywolf/den-spaces", toVersion: "0.1.0" },
 		]);
 		expect(
 			plan.changelog.filter((entry) => entry.body === "Add space scopes."),
 		).toHaveLength(1);
 	});
 
-	it("covers the copy inside @getcirrus/pds when the project's own copy is on a different version", async () => {
+	it("covers the copy inside @coywolf/den when the project's own copy is on a different version", async () => {
 		const plan = await createUpgradePlan(
 			project([
 				pds("0.18.0"),
 				{
-					name: "@getcirrus/oauth-provider",
+					name: "@coywolf/den-oauth-provider",
 					section: "dependencies",
 					specifier: "0.6.0",
 					installedVersion: "0.6.0",
@@ -249,9 +249,9 @@ describe("createUpgradePlan", () => {
 			"latest",
 			async (input, init) => {
 				const url = requestUrl(input);
-				if (url.pathname === "/@getcirrus%2Foauth-provider/latest") {
+				if (url.pathname === "/@coywolf%2Fden-oauth-provider/latest") {
 					return registry("0.19.0")(
-						"https://registry.npmjs.org/@getcirrus%2Foauth-provider/0.6.0",
+						"https://registry.npmjs.org/@coywolf%2Fden-oauth-provider/0.6.0",
 						init,
 					);
 				}
@@ -260,10 +260,10 @@ describe("createUpgradePlan", () => {
 		);
 
 		expect(plan.dependencies.map((change) => change.name)).toEqual([
-			"@getcirrus/pds",
+			"@coywolf/den",
 		]);
 		expect(plan.transitive).toContainEqual({
-			name: "@getcirrus/oauth-provider",
+			name: "@coywolf/den-oauth-provider",
 			fromVersion: "0.5.0",
 			toVersion: "0.6.0",
 		});
@@ -284,7 +284,7 @@ describe("createUpgradePlan", () => {
 		expect(plan.transitive).toEqual([]);
 		expect(plan.changelog).toEqual([]);
 		expect(requests).toEqual([
-			"https://registry.npmjs.org/@getcirrus%2Fpds/latest",
+			"https://registry.npmjs.org/@coywolf%2Fden/latest",
 		]);
 	});
 
@@ -299,7 +299,7 @@ describe("createUpgradePlan", () => {
 		expect(plan.dependencies).toEqual([]);
 		expect(plan.skipped).toEqual([
 			{
-				name: "@getcirrus/pds",
+				name: "@coywolf/den",
 				specifier: "workspace:*",
 				reason:
 					"it comes from a package in this workspace, not from npm; pass --from <version> to replace it with the npm release",
@@ -312,7 +312,7 @@ describe("createUpgradePlan", () => {
 		await expect(
 			createUpgradePlan(project([pds("0.19.0")]), "latest", registry("0.18.0")),
 		).rejects.toThrow(
-			"@getcirrus/pds@latest is 0.18.0, older than the installed 0.19.0.",
+			"@coywolf/den@latest is 0.18.0, older than the installed 0.19.0.",
 		);
 	});
 
@@ -324,7 +324,7 @@ describe("createUpgradePlan", () => {
 		);
 
 		expect(plan.referenceProject).toBe(
-			"https://github.com/ascorbic/cirrus/tree/@getcirrus/pds@0.19.0/packages/create-pds/templates/pds-worker",
+			"https://github.com/coywolf-llc/den/tree/@coywolf/den@0.19.0/packages/create-pds/templates/pds-worker",
 		);
 	});
 
@@ -335,7 +335,7 @@ describe("createUpgradePlan", () => {
 			registry("0.19.0"),
 		);
 
-		expect(plan.guidePath).toBe("/pds/.cirrus/UPGRADE.md");
+		expect(plan.guidePath).toBe("/pds/.den/UPGRADE.md");
 		expect(plan.commands).toEqual({
 			install: "pnpm install",
 			build: undefined,
@@ -352,8 +352,8 @@ describe("createUpgradePlan", () => {
 				[pds("0.19.0")],
 				{},
 				{
-					"@getcirrus/oauth-provider": "0.6.0",
-					"@getcirrus/spaces": "0.1.0",
+					"@coywolf/den-oauth-provider": "0.6.0",
+					"@coywolf/den-spaces": "0.1.0",
 				},
 			);
 
@@ -369,11 +369,11 @@ describe("createUpgradePlan", () => {
 			expect(plan.dependencies).toEqual([]);
 			expect(plan.transitive).toEqual([
 				{
-					name: "@getcirrus/oauth-provider",
+					name: "@coywolf/den-oauth-provider",
 					fromVersion: "0.5.0",
 					toVersion: "0.6.0",
 				},
-				{ name: "@getcirrus/spaces", toVersion: "0.1.0" },
+				{ name: "@coywolf/den-spaces", toVersion: "0.1.0" },
 			]);
 			expect(plan.changelog.map((entry) => entry.body)).toEqual([
 				"Add spaces.",
@@ -405,15 +405,15 @@ describe("createUpgradePlan", () => {
 					"0.19.0",
 				),
 			).rejects.toThrow(
-				"--from 0.19.0 is newer than the installed @getcirrus/pds 0.18.0.",
+				"--from 0.19.0 is newer than the installed @coywolf/den 0.18.0.",
 			);
 		});
 
-		it("replaces a local or workspace @getcirrus/pds with the npm release", async () => {
+		it("replaces a local or workspace @coywolf/den with the npm release", async () => {
 			for (const specifier of [
-				"file:../cirrus/packages/pds",
-				"link:../cirrus/packages/pds",
-				"../cirrus/packages/pds",
+				"file:../den/packages/pds",
+				"link:../den/packages/pds",
+				"../den/packages/pds",
 				"workspace:*",
 			]) {
 				const plan = await createUpgradePlan(
@@ -426,7 +426,7 @@ describe("createUpgradePlan", () => {
 				expect(plan.skipped).toEqual([]);
 				expect(plan.dependencies).toEqual([
 					{
-						name: "@getcirrus/pds",
+						name: "@coywolf/den",
 						section: "dependencies",
 						from: specifier,
 						to: "^0.19.0",
@@ -454,7 +454,7 @@ describe("createUpgradePlan", () => {
 			expect(plan.changelog).toEqual([]);
 		});
 
-		it("cannot replace a catalog, alias, or patched @getcirrus/pds", async () => {
+		it("cannot replace a catalog, alias, or patched @coywolf/den", async () => {
 			await expect(
 				createUpgradePlan(
 					project([pds("0.19.0", "catalog:")]),
@@ -463,7 +463,7 @@ describe("createUpgradePlan", () => {
 					"0.18.0",
 				),
 			).rejects.toThrow(
-				"--from cannot move @getcirrus/pds (catalog:) to npm: its version is set in a pnpm catalog.",
+				"--from cannot move @coywolf/den (catalog:) to npm: its version is set in a pnpm catalog.",
 			);
 		});
 	});
@@ -478,7 +478,7 @@ describe("createUpgradePlan", () => {
 			async (input, init) =>
 				requestUrl(input).hostname === "pds.example.com"
 					? version
-						? jsonResponse({ status: "ok", version: `cirrus ${version}` })
+						? jsonResponse({ status: "ok", version: `den ${version}` })
 						: new Response("", { status: 503 })
 					: registry(latest)(input, init);
 
@@ -537,11 +537,11 @@ describe("createUpgradePlan", () => {
 			expect(plan.fromSource).toBe("option");
 		});
 
-		it("replaces a local path @getcirrus/pds with the npm release, starting from the deployed version", async () => {
+		it("replaces a local path @coywolf/den with the npm release, starting from the deployed version", async () => {
 			for (const specifier of [
-				"link:../cirrus/packages/pds",
-				"file:../cirrus/packages/pds",
-				"../cirrus/packages/pds",
+				"link:../den/packages/pds",
+				"file:../den/packages/pds",
+				"../den/packages/pds",
 			]) {
 				const plan = await createUpgradePlan(
 					{
@@ -557,7 +557,7 @@ describe("createUpgradePlan", () => {
 				expect(plan.fromSource).toBe("deployed");
 				expect(plan.dependencies).toEqual([
 					{
-						name: "@getcirrus/pds",
+						name: "@coywolf/den",
 						section: "dependencies",
 						from: specifier,
 						to: "^0.19.0",
@@ -571,7 +571,7 @@ describe("createUpgradePlan", () => {
 			}
 		});
 
-		it("leaves a workspace @getcirrus/pds alone unless --from is given", async () => {
+		it("leaves a workspace @coywolf/den alone unless --from is given", async () => {
 			const plan = await createUpgradePlan(
 				{
 					...project([pds("0.20.0-dev", "workspace:*")]),
@@ -599,7 +599,7 @@ describe("createUpgradePlan", () => {
 			expect(plan.dependencies).toEqual([]);
 			expect(plan.skipped).toEqual([
 				{
-					name: "@getcirrus/pds",
+					name: "@coywolf/den",
 					specifier: "link:../pds",
 					reason:
 						"it is installed from a local path; pass --from <version> to replace it with the npm release",

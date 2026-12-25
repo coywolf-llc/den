@@ -1,9 +1,9 @@
 ---
 title: Costs and limits
-description: What Cirrus costs to run on Cloudflare, and the hard limits to plan around.
+description: What Den costs to run on Cloudflare, and the hard limits to plan around.
 ---
 
-Cirrus is built to be cheap to run for a single account. Most personal PDS deployments fit inside Cloudflare's free tier. This page covers the cost model and the limits that matter.
+Den is built to be cheap to run for a single account. Most personal PDS deployments fit inside Cloudflare's free tier. This page covers the cost model and the limits that matter.
 
 ## What gets billed
 
@@ -35,15 +35,15 @@ In day-to-day use, most requests are not read directly from a PDS, but are serve
 - **Misbehaving firehose subscribers.** A poorly-configured relay can sometimes make a lot of requests. If a client reconnects often, each reconnect replays from a cursor and re-broadcasts events. Well-behaved relays do not do this.
 - **Many large blobs.** Video, in particular, increases R2 storage. This is unlikely to be a problem for most personal accounts.
 
-Cirrus does not implement any rate limiting beyond what Cloudflare provides. For unusual traffic, the Cloudflare dashboard's analytics show what is consuming requests.
+Den does not implement any rate limiting beyond what Cloudflare provides. For unusual traffic, the Cloudflare dashboard's analytics show what is consuming requests.
 
 ## Hard limits
 
-These are limits set by Cirrus or by the platform that cannot be raised without code changes:
+These are limits set by Den or by the platform that cannot be raised without code changes:
 
 | Limit                                   | Value                      | Source                     |
 | --------------------------------------- | -------------------------- | -------------------------- |
-| Blob upload size                        | 60 MB                      | Cirrus                     |
+| Blob upload size                        | 60 MB                      | Den                     |
 | Single Worker request CPU               | 30 s (paid) / 10 ms (free) | Cloudflare Workers         |
 | Durable Object SQLite size              | 10 GB                      | Cloudflare Durable Objects |
 | Single record size                      | ~1 MB practical            | AT Protocol + lexicon      |
@@ -62,7 +62,7 @@ The 10 GB SQLite limit is the ceiling for the repository size. The repository is
 
 ## Reading the bill
 
-The Cloudflare dashboard breaks costs down by product. For a Cirrus deploy, look at:
+The Cloudflare dashboard breaks costs down by product. For a Den deploy, look at:
 
 - **Workers & Pages → Analytics & Logs** for request counts and CPU time.
 - **Workers & Pages → Durable Objects → namespace** for DO request counts and storage.

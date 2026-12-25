@@ -11,12 +11,6 @@
 		"not_found_handling": "single-page-application",
 		"binding": "ASSETS"
 	},
-	"routes": [
-		{
-			"pattern": "check.cirrus.earth",
-			"custom_domain": true
-		}
-	],
 	"observability": {
 		"enabled": true
 	}

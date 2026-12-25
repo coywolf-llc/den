@@ -1,3 +1,4 @@
+import { isDenPackage } from "./packages.js";
 import { spawn } from "node:child_process";
 import { readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, parse, resolve } from "node:path";
@@ -11,8 +12,7 @@ import type {
 	ProjectDependency,
 } from "./types.js";
 
-export const PDS_PACKAGE = "@getcirrus/pds";
-const CIRRUS_SCOPE = "@getcirrus/";
+export const PDS_PACKAGE = "@coywolf/den";
 
 export interface ProjectPackage {
 	[key: string]: unknown;
@@ -32,7 +32,7 @@ export interface ProjectState {
 	packageJson: ProjectPackage;
 	packageManager: PackageManager;
 	dependencies: ProjectDependency[];
-	/** Installed versions of the Cirrus packages that `@getcirrus/pds` depends on, as it resolves them. */
+	/** Installed versions of the Den packages that `@coywolf/den` depends on, as it resolves them. */
 	transitive: Record<string, string>;
 	/** `PDS_HOSTNAME` from the wrangler config. */
 	pdsHostname?: string;
@@ -229,7 +229,7 @@ export async function loadProject(start: string): Promise<ProjectState> {
 	}
 	const declared = SECTIONS.flatMap((section) =>
 		Object.entries(packageJson[section] ?? {})
-			.filter(([name]) => name.startsWith(CIRRUS_SCOPE))
+			.filter(([name]) => isDenPackage(name))
 			.map(([name, specifier]) => ({ name, section, specifier })),
 	);
 	if (!declared.some((dependency) => dependency.name === PDS_PACKAGE)) {
@@ -243,7 +243,7 @@ export async function loadProject(start: string): Promise<ProjectState> {
 	);
 	if (await pathExists(resolve(lockfileDirectory, ".pnp.cjs"))) {
 		throw new Error(
-			"This project uses Yarn Plug'n'Play, which installs packages without node_modules. upgrade-pds needs a node_modules install: set nodeLinker: node-modules in .yarnrc.yml and run yarn install.",
+			"This project uses Yarn Plug'n'Play, which installs packages without node_modules. upgrade-den needs a node_modules install: set nodeLinker: node-modules in .yarnrc.yml and run yarn install.",
 		);
 	}
 	const dependencies: ProjectDependency[] = [];
@@ -252,13 +252,13 @@ export async function loadProject(start: string): Promise<ProjectState> {
 		const installed = await findInstalled(root, dependency.name);
 		if (!installed) {
 			throw new Error(
-				`Install the project's dependencies before running upgrade-pds (${dependency.name} is missing).`,
+				`Install the project's dependencies before running upgrade-den (${dependency.name} is missing).`,
 			);
 		}
 		dependencies.push({ ...dependency, installedVersion: installed.version });
 		if (dependency.name !== PDS_PACKAGE) continue;
 		for (const name of Object.keys(installed.dependencies)) {
-			if (!name.startsWith(CIRRUS_SCOPE)) continue;
+			if (!isDenPackage(name)) continue;
 			// pnpm links a package's own dependencies beside it, not at the project root.
 			const version = (await findInstalled(installed.directory, name))?.version;
 			if (version) transitive[name] = version;

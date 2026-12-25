@@ -15,17 +15,17 @@ The signing key is also used to mint **service JWTs** for outbound calls to othe
 
 ## Where the key lives
 
-Cirrus stores the signing key as a Cloudflare Worker secret: `SIGNING_KEY` (for local dev, in `.dev.vars`). The Worker reads it on startup and passes it to the Durable Object for signing operations.
+Den stores the signing key as a Cloudflare Worker secret: `SIGNING_KEY` (for local dev, in `.dev.vars`). The Worker reads it on startup and passes it to the Durable Object for signing operations.
 
 Cloudflare secrets are write-only: once set, they cannot be retrieved through the dashboard or the API. This is good for security and bad for recovery. **The wizard prints the key exactly once during `pds init`.** Save it then.
 
 ## DID methods supported
 
-Cirrus supports two DID methods. The choice is made once and is hard to change later.
+Den supports two DID methods. The choice is made once and is hard to change later.
 
 ### did:web
 
-A `did:web` DID is derived from a domain: `did:web:alice.example.com`. The DID document lives at `https://alice.example.com/.well-known/did.json`. The Cirrus Worker generates and serves that document itself from the configured `DID`, `HANDLE`, and `SIGNING_KEY_PUBLIC` — no separate hosting step. `pds init` provisions everything when did:web is selected.
+A `did:web` DID is derived from a domain: `did:web:alice.example.com`. The DID document lives at `https://alice.example.com/.well-known/did.json`. The Den Worker generates and serves that document itself from the configured `DID`, `HANDLE`, and `SIGNING_KEY_PUBLIC` — no separate hosting step. `pds init` provisions everything when did:web is selected.
 
 **Properties:**
 - The domain owner controls the DID.
@@ -56,13 +56,13 @@ A `did:plc` DID document lists up to five **rotation keys**, in priority order. 
 After `pds identity`, the rotation keys are:
 
 1. A **recovery key**, if you have one: a key you keep offline.
-2. Cirrus's signing key.
+2. Den's signing key.
 
-With its own key listed, Cirrus can change the handle, rotate its signing key, or migrate the account to another PDS without involving the previous PDS. The signing key is therefore more than a commit-signing key: anyone holding it can also rewrite the DID document.
+With its own key listed, Den can change the handle, rotate its signing key, or migrate the account to another PDS without involving the previous PDS. The signing key is therefore more than a commit-signing key: anyone holding it can also rewrite the DID document.
 
-Priority matters. For 72 hours after a change, a higher-priority key can override it by signing a competing operation. The recovery key ranks above Cirrus's key, so if the deployment is compromised and the identity is changed, the recovery key can undo it within that window. After 72 hours the change is permanent. The recovery key can also update the DID at any time, including after the PDS is gone.
+Priority matters. For 72 hours after a change, a higher-priority key can override it by signing a competing operation. The recovery key ranks above Den's key, so if the deployment is compromised and the identity is changed, the recovery key can undo it within that window. After 72 hours the change is permanent. The recovery key can also update the DID at any time, including after the PDS is gone.
 
-Run [`pds rotation-keys`](/reference/pds-cli/#rotation-keys) to see the current keys, add a recovery key, or fix an account migrated with an earlier version of `pds identity`, which left the previous PDS's key in place of Cirrus's. [`pds status`](/reference/pds-cli/#status) reports whether Cirrus is a rotation key, and warns when it is the only one.
+Run [`pds rotation-keys`](/reference/pds-cli/#rotation-keys) to see the current keys, add a recovery key, or fix an account migrated with an earlier version of `pds identity`, which left the previous PDS's key in place of Den's. [`pds status`](/reference/pds-cli/#status) reports whether Den is a rotation key, and warns when it is the only one.
 
 The recovery key is a multibase private key in the format used by [goat](https://github.com/bluesky-social/goat), which can sign PLC operations with it in an emergency. Back it up the same way as the signing key: see [Back up your signing key](/guides/back-up-signing-key/).
 
@@ -75,7 +75,7 @@ A handle is a separate concept from a DID. The handle is verified by either:
 - **DNS TXT record.** `_atproto.alice.example.com` returns `did=did:plc:...`.
 - **Same-host HTTPS.** `https://alice.example.com/.well-known/atproto-did` returns the DID as plain text.
 
-Cirrus serves the same-host file automatically when the handle and the PDS hostname share a domain. For handles on other domains, see [Choose a handle](/guides/choose-a-handle/).
+Den serves the same-host file automatically when the handle and the PDS hostname share a domain. For handles on other domains, see [Choose a handle](/guides/choose-a-handle/).
 
 Handles can change. DIDs cannot. A handle change is recorded in the DID document (for `did:plc`) or in the served `did.json` (for `did:web`); existing references to the DID continue to work.
 

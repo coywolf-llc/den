@@ -4,7 +4,7 @@ This file provides guidance to agentic coding tools when working with code in th
 
 **ALWAYS verify your current working directory before operating on files:**
 
-- Repository root is `cirrus` not `packages/pds/`
+- Repository root is `den` not `packages/pds/`
 - Use `pwd` or check `process.cwd()` to confirm location
 - Many project files (CLAUDE.md, plans/) are at repository root
 - Package-specific files are in `packages/pds/`
@@ -27,11 +27,11 @@ This file provides guidance to agentic coding tools when working with code in th
 
 This is a monorepo using pnpm workspaces with the following structure:
 
-- **Root** (`cirrus`): Workspace configuration, shared tooling, plan documents
-- **packages/pds**: The main PDS library (`@getcirrus/pds`)
-- **packages/oauth-provider**: OAuth 2.1 Provider (`@getcirrus/oauth-provider`)
-- **packages/create-pds**: CLI scaffolding tool (`create-pds`)
-- **packages/upgrade-pds**: Upgrade CLI (`upgrade-pds`) that bumps a project's Cirrus packages and writes `.cirrus/UPGRADE.md`
+- **Root** (`den`): Workspace configuration, shared tooling, plan documents
+- **packages/pds**: The main PDS library (`@coywolf/den`)
+- **packages/oauth-provider**: OAuth 2.1 Provider (`@coywolf/den-oauth-provider`)
+- **packages/create-pds**: CLI scaffolding tool (`create-den`)
+- **packages/upgrade-pds**: Upgrade CLI (`upgrade-den`) that bumps a project's Den packages and writes `.den/UPGRADE.md`
 - **demos/pds**: Demo PDS deployment
 
 ## Commands
@@ -60,7 +60,7 @@ This is a monorepo using pnpm workspaces with the following structure:
 
 ## Changesets
 
-`upgrade-pds` copies changelog entries verbatim into the work order an agent follows to upgrade an existing project. Nothing else tells that agent what a release requires, so:
+`upgrade-den` copies changelog entries verbatim into the work order an agent follows to upgrade an existing project. Nothing else tells that agent what a release requires, so:
 
 - Write entries for the project owner: what changed in observable behavior, not how it was implemented.
 - When a change requires anything of an existing project (wrangler config, worker entry exports, vars, secrets, a CLI command to run, an R2 or dashboard setting), say exactly what to do in the entry, in imperative steps, with the config snippet or command. State when a step applies only to projects that use a feature.

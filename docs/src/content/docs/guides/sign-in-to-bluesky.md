@@ -1,6 +1,6 @@
 ---
 title: Sign in to Bluesky
-description: Use the Bluesky app with a Cirrus-hosted account by selecting the custom PDS hostname.
+description: Use the Bluesky app with a Den-hosted account by selecting the custom PDS hostname.
 ---
 
 The Bluesky app (mobile and web) supports custom PDS hosts. The hosting provider option on the sign-in screen accepts any PDS hostname.
@@ -13,11 +13,11 @@ The Bluesky app (mobile and web) supports custom PDS hosts. The hosting provider
 4. Enter the PDS hostname, for example `pds.example.com`.
 5. Enter the handle (for example `alice.example.com`) and the account password set during `pds init`.
 
-The app logs-in to your Cirrus PDS. On success, it loads the timeline.
+The app logs-in to your Den PDS. On success, it loads the timeline.
 
-## How the app talks to Cirrus afterwards
+## How the app talks to Den afterwards
 
-Once signed in, the Bluesky app will use your Cirrus PDS for all API calls. This is transparent to the user: the app's UI and features work the same as with `bsky.social`. The only difference is that behind the scenes, the app talks to your Cirrus PDS instead of `bsky.social`'s PDS.
+Once signed in, the Bluesky app will use your Den PDS for all API calls. This is transparent to the user: the app's UI and features work the same as with `bsky.social`. The only difference is that behind the scenes, the app talks to your Den PDS instead of `bsky.social`'s PDS.
 
 ## Using an app password instead
 

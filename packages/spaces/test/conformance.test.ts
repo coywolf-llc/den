@@ -1,5 +1,5 @@
 /**
- * The conformance suite, run in-process against Cirrus's own space routes.
+ * The conformance suite, run in-process against Den's own space routes.
  *
  * Every capability except the PDS-level ones runs here. Harness identities
  * are did:key, which self-describe their key, so this fixture resolves them
@@ -26,11 +26,11 @@ import {
 	createSyncerInbox,
 	filterCatalog,
 	runChecks,
-} from "@getcirrus/space-conformance";
+} from "@coywolf/den-space-conformance";
 import {
 	KeypairIdentityProvider,
 	fullCatalog,
-} from "@getcirrus/space-conformance/full";
+} from "@coywolf/den-space-conformance/full";
 import { createSpaceRoutes } from "../src/routes";
 import type { SpaceRoutesHost } from "../src/routes";
 import {
@@ -170,7 +170,7 @@ function buildTarget() {
 	return { fetchAdapter };
 }
 
-describe("conformance suite vs Cirrus space routes", () => {
+describe("conformance suite vs Den space routes", () => {
 	// The space DO's alarm delivers notifications with the global fetch.
 	const realFetch = globalThis.fetch;
 	beforeAll(() => {
@@ -192,7 +192,7 @@ describe("conformance suite vs Cirrus space routes", () => {
 			const report = await runChecks({
 				catalog,
 				context: {
-					target: { origin: ORIGIN, did: OPERATOR, implementation: "cirrus" },
+					target: { origin: ORIGIN, did: OPERATOR, implementation: "den" },
 					fetch: fetchAdapter,
 					operator: {
 						oauth: false,

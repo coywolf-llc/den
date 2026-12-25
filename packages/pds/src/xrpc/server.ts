@@ -635,7 +635,7 @@ export async function listAppPasswords(
  * List invite codes for the account.
  * com.atproto.server.getAccountInviteCodes
  *
- * Cirrus is single-user with `inviteCodeRequired: false` in describeServer,
+ * Den is single-user with `inviteCodeRequired: false` in describeServer,
  * so there are no invite codes to list.
  */
 export async function getAccountInviteCodes(

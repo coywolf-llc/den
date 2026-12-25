@@ -1,17 +1,15 @@
 ---
-title: Cirrus
-description: The lightest PDS in the Atmosphere. A single-user AT Protocol Personal Data Server that runs on a Cloudflare Worker.
+title: Den
+description: Coywolf’s AT Protocol personal data server for Cloudflare Workers.
 template: splash
 hero:
-  tagline: The lightest PDS in the Atmosphere. Run your own AT Protocol Personal Data Server on a Cloudflare Worker.
-  image:
-    html: '<div style="width: 100%; font-size: 8rem; line-height: 1; text-align: center;" aria-hidden="true">☁️</div>'
+  tagline: An AT Protocol personal data server by Coywolf
   actions:
     - text: Quick start
       link: /start/quick-start/
       icon: right-arrow
     - text: View on GitHub
-      link: https://github.com/ascorbic/cirrus
+      link: https://github.com/coywolf-llc/den
       icon: external
       variant: minimal
 ---
@@ -19,19 +17,17 @@ hero:
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 import VodPlayer from '../../components/VodPlayer.astro';
 
-## What Cirrus is
+## What Den is
 
-Cirrus is a single-user [AT Protocol](https://atproto.com) Personal Data Server (PDS). It runs on a Cloudflare Worker with a Durable Object for the repository and R2 for blobs. In most cases it is within the Cloudflare free tier. There are no servers to manage, no containers to keep running, and no database to back up.
+Den is Coywolf’s fork of [CIRRUS](https://github.com/ascorbic/cirrus). It runs on Cloudflare Workers with a SQLite-backed Durable Object per account and R2 for media. These guides cover standalone mode. For hosting multiple members, read the [integration notes](https://github.com/coywolf-llc/den/blob/main/plans/in-progress/den-maintenance.md).
 
-Run Cirrus to host the Bluesky identity, posts, follows, and media for one account on infrastructure under your direct control.
-
-:::caution[Experimental beta]
-Cirrus is functional and well tested, and many people run their primary accounts on it. However it is still beta software. Breaking changes may still occur and not every edge case is covered. Back up important data before migrating a primary account.
+:::caution[Experimental]
+Build Den from source and use test accounts. The npm examples describe a future release.
 :::
 
 ## Watch the walkthrough
 
-A full overview of Cirrus, including an end-to-end setup of a new PDS, from the Atmosphere Conf 2026.
+A historical overview of upstream CIRRUS, including an end-to-end setup of a new PDS, from the Atmosphere Conf 2026.
 
 <VodPlayer
   vodAtUri="at://did:plc:rbvrr34edl5ddpuwcubjiost/place.stream.video/3mi5hy457fu2r"
@@ -59,7 +55,7 @@ A full overview of Cirrus, including an end-to-end setup of a new PDS, from the 
   <LinkCard
     title="Migrate from Bluesky"
     href="/guides/migrate-from-bluesky/"
-    description="Move an existing bsky.social account to Cirrus, including the DID rotation."
+    description="Move an existing bsky.social account to Den, including the DID rotation."
   />
 </CardGrid>
 
@@ -67,7 +63,7 @@ A full overview of Cirrus, including an end-to-end setup of a new PDS, from the 
 
 <CardGrid>
   <LinkCard
-    title="How Cirrus is built"
+    title="How Den is built"
     href="/concepts/architecture/"
     description="The Worker, the Durable Object, and R2: what each component does."
   />

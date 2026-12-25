@@ -20,7 +20,7 @@ const plan: UpgradePlan = {
 	tag: "latest",
 	dependencies: [
 		{
-			name: "@getcirrus/pds",
+			name: "@coywolf/den",
 			section: "dependencies",
 			from: "^0.18.0",
 			to: "^0.19.0",
@@ -31,30 +31,30 @@ const plan: UpgradePlan = {
 	skipped: [],
 	transitive: [
 		{
-			name: "@getcirrus/oauth-provider",
+			name: "@coywolf/den-oauth-provider",
 			fromVersion: "0.5.0",
 			toVersion: "0.6.0",
 		},
-		{ name: "@getcirrus/spaces", toVersion: "0.1.0" },
+		{ name: "@coywolf/den-spaces", toVersion: "0.1.0" },
 	],
 	changelog: [
 		{
 			body: "Add spaces.\n\n  Add the `SPACES` binding.",
 			occurrences: [
 				{
-					packageName: "@getcirrus/pds",
+					packageName: "@coywolf/den",
 					version: "0.19.0",
 					category: "minor",
-					source: "[#219](https://github.com/ascorbic/cirrus/pull/219)",
+					source: "[#219](https://github.com/coywolf-llc/den/pull/219)",
 				},
 			],
 		},
 		{
 			body: "Shared fix.",
 			occurrences: [
-				{ packageName: "@getcirrus/pds", version: "0.19.0", category: "patch" },
+				{ packageName: "@coywolf/den", version: "0.19.0", category: "patch" },
 				{
-					packageName: "@getcirrus/spaces",
+					packageName: "@coywolf/den-spaces",
 					version: "0.1.0",
 					category: "patch",
 				},
@@ -62,8 +62,8 @@ const plan: UpgradePlan = {
 		},
 	],
 	referenceProject:
-		"https://github.com/ascorbic/cirrus/tree/@getcirrus/pds@0.19.0/packages/create-pds/templates/pds-worker",
-	guidePath: "/pds/.cirrus/UPGRADE.md",
+		"https://github.com/coywolf-llc/den/tree/@coywolf/den@0.19.0/packages/create-pds/templates/pds-worker",
+	guidePath: "/pds/.den/UPGRADE.md",
 	commands: {
 		install: "pnpm install",
 		build: "pnpm run build",
@@ -79,18 +79,18 @@ describe("renderUpgradeGuide", () => {
 
 	it("lists direct and transitive package changes", () => {
 		expect(guide).toContain(
-			"- `@getcirrus/pds`: `0.18.0` → `0.19.0` (`^0.18.0` → `^0.19.0`)",
+			"- `@coywolf/den`: `0.18.0` → `0.19.0` (`^0.18.0` → `^0.19.0`)",
 		);
-		expect(guide).toContain("- `@getcirrus/oauth-provider`: `0.5.0` → `0.6.0`");
-		expect(guide).toContain("- `@getcirrus/spaces`: added at `0.1.0`");
+		expect(guide).toContain("- `@coywolf/den-oauth-provider`: `0.5.0` → `0.6.0`");
+		expect(guide).toContain("- `@coywolf/den-spaces`: added at `0.1.0`");
 	});
 
 	it("includes every release entry in full with where it applies", () => {
 		expect(guide).toContain(
-			"### `@getcirrus/pds` 0.19.0\n\n#### Change 1\n\nApplies to: `@getcirrus/pds@0.19.0` (minor)  \nSource: [#219](https://github.com/ascorbic/cirrus/pull/219)\n\nAdd spaces.\n\n  Add the `SPACES` binding.",
+			"### `@coywolf/den` 0.19.0\n\n#### Change 1\n\nApplies to: `@coywolf/den@0.19.0` (minor)  \nSource: [#219](https://github.com/coywolf-llc/den/pull/219)\n\nAdd spaces.\n\n  Add the `SPACES` binding.",
 		);
 		expect(guide).toContain(
-			"#### Change 2\n\nApplies to: `@getcirrus/pds@0.19.0` (patch), `@getcirrus/spaces@0.1.0` (patch)\n\nShared fix.",
+			"#### Change 2\n\nApplies to: `@coywolf/den@0.19.0` (patch), `@coywolf/den-spaces@0.1.0` (patch)\n\nShared fix.",
 		);
 	});
 
@@ -121,7 +121,7 @@ describe("renderUpgradeGuide", () => {
 		});
 
 		expect(unchanged).toContain(
-			"All direct Cirrus packages were already on the `latest` release.",
+			"All direct Den packages were already on the `latest` release.",
 		);
 		expect(unchanged).toContain("No release entries were crossed");
 	});
@@ -131,7 +131,7 @@ describe("renderUpgradeGuide", () => {
 			...plan,
 			skipped: [
 				{
-					name: "@getcirrus/oauth-provider",
+					name: "@coywolf/den-oauth-provider",
 					specifier: "workspace:*",
 					reason: "it comes from a package in this workspace, not from npm",
 				},
@@ -139,7 +139,7 @@ describe("renderUpgradeGuide", () => {
 		});
 
 		expect(skipped).toContain(
-			"- `@getcirrus/oauth-provider` (`workspace:*`) was not changed: it comes from a package in this workspace, not from npm.",
+			"- `@coywolf/den-oauth-provider` (`workspace:*`) was not changed: it comes from a package in this workspace, not from npm.",
 		);
 	});
 
@@ -152,13 +152,13 @@ describe("renderUpgradeGuide", () => {
 		});
 
 		expect(regenerated).toContain(
-			"It covers the releases after `@getcirrus/pds` `0.18.0`, the version given with `--from`.",
+			"It covers the releases after `@coywolf/den` `0.18.0`, the version given with `--from`.",
 		);
 		expect(regenerated).toContain(
-			"Installed through `@getcirrus/pds`, compared with its `0.18.0` release:",
+			"Installed through `@coywolf/den`, compared with its `0.18.0` release:",
 		);
 		expect(regenerated).toContain("The updater did not change any package.");
-		expect(regenerated).not.toContain("changed the Cirrus packages listed");
+		expect(regenerated).not.toContain("changed the Den packages listed");
 	});
 });
 
@@ -172,13 +172,13 @@ describe("renderUpgradeGuide baselines and order", () => {
 		});
 
 		expect(guide).toContain(
-			"Production at `pds.example.com` reports `@getcirrus/pds` `0.17.1`.",
+			"Production at `pds.example.com` reports `@coywolf/den` `0.17.1`.",
 		);
 		expect(guide).toContain(
-			"It covers the releases after `@getcirrus/pds` `0.17.1`, the version production is running.",
+			"It covers the releases after `@coywolf/den` `0.17.1`, the version production is running.",
 		);
 		expect(guide).toContain(
-			"- `@getcirrus/pds`: `0.18.0` → `0.19.0` (`^0.18.0` → `^0.19.0`), with release entries from `0.17.1`",
+			"- `@coywolf/den`: `0.18.0` → `0.19.0` (`^0.18.0` → `^0.19.0`), with release entries from `0.17.1`",
 		);
 	});
 
@@ -190,7 +190,7 @@ describe("renderUpgradeGuide baselines and order", () => {
 					body: "Older.",
 					occurrences: [
 						{
-							packageName: "@getcirrus/pds",
+							packageName: "@coywolf/den",
 							version: "0.18.0",
 							category: "patch",
 						},
@@ -200,10 +200,10 @@ describe("renderUpgradeGuide baselines and order", () => {
 			],
 		});
 
-		expect(guide.indexOf("### `@getcirrus/pds` 0.18.0")).toBeLessThan(
-			guide.indexOf("### `@getcirrus/pds` 0.19.0"),
+		expect(guide.indexOf("### `@coywolf/den` 0.18.0")).toBeLessThan(
+			guide.indexOf("### `@coywolf/den` 0.19.0"),
 		);
-		expect(guide.match(/^### `@getcirrus\/pds` 0\.19\.0$/gm)).toHaveLength(1);
+		expect(guide.match(/^### `@coywolf\/den` 0\.19\.0$/gm)).toHaveLength(1);
 		expect(guide).toContain("oldest release first");
 	});
 
@@ -216,12 +216,12 @@ describe("writeUpgradeGuide", () => {
 	const directories: string[] = [];
 
 	async function planIn(): Promise<UpgradePlan> {
-		const root = await mkdtemp(join(tmpdir(), "upgrade-pds-guide-"));
+		const root = await mkdtemp(join(tmpdir(), "upgrade-den-guide-"));
 		directories.push(root);
 		return {
 			...plan,
 			projectRoot: root,
-			guidePath: join(root, ".cirrus", "UPGRADE.md"),
+			guidePath: join(root, ".den", "UPGRADE.md"),
 		};
 	}
 
@@ -248,14 +248,14 @@ describe("writeUpgradeGuide", () => {
 			renderUpgradeGuide(target),
 		);
 		expect(
-			await readFile(join(target.projectRoot, ".cirrus", ".gitignore"), "utf8"),
+			await readFile(join(target.projectRoot, ".den", ".gitignore"), "utf8"),
 		).toBe("*\n");
 	});
 
 	it("keeps a .gitignore the project already has there", async () => {
 		const target = await planIn();
-		const ignore = join(target.projectRoot, ".cirrus", ".gitignore");
-		await mkdir(join(target.projectRoot, ".cirrus"));
+		const ignore = join(target.projectRoot, ".den", ".gitignore");
+		await mkdir(join(target.projectRoot, ".den"));
 		await writeFile(ignore, "UPGRADE.md\n");
 
 		const written = await writeUpgradeGuide(target);
@@ -271,12 +271,12 @@ describe("writeUpgradeGuide", () => {
 		const written = await writeUpgradeGuide(target);
 		await written.undo();
 
-		expect(await exists(join(target.projectRoot, ".cirrus"))).toBe(false);
+		expect(await exists(join(target.projectRoot, ".den"))).toBe(false);
 	});
 
 	it("puts an earlier work order back when undone", async () => {
 		const target = await planIn();
-		await mkdir(join(target.projectRoot, ".cirrus"));
+		await mkdir(join(target.projectRoot, ".den"));
 		await writeFile(target.guidePath, "earlier\n");
 
 		const written = await writeUpgradeGuide(target);
