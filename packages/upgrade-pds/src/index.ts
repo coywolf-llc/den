@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * upgrade-pds - Upgrade a Cirrus PDS project and write its upgrade work order
+ * upgrade-den - Upgrade a Den PDS project and write its upgrade work order
  */
 import * as p from "@clack/prompts";
 import { isAgent } from "am-i-vibing";
@@ -23,12 +23,12 @@ function printPlan(plan: UpgradePlan): void {
 			`${pc.dim("npm tag")}         ${plan.tag}`,
 			...(plan.deployed
 				? [
-						`${pc.dim("Deployed")}        @getcirrus/pds ${plan.deployed.version} at ${plan.deployed.hostname}`,
+						`${pc.dim("Deployed")}        @coywolf/den ${plan.deployed.version} at ${plan.deployed.hostname}`,
 					]
 				: []),
 			...(plan.from
 				? [
-						`${pc.dim("From")}            @getcirrus/pds ${plan.from}${plan.fromSource === "deployed" ? " (deployed)" : ""}`,
+						`${pc.dim("From")}            @coywolf/den ${plan.from}${plan.fromSource === "deployed" ? " (deployed)" : ""}`,
 					]
 				: []),
 			`${pc.dim("Release entries")} ${plan.changelog.length}`,
@@ -103,14 +103,14 @@ async function upgrade(args: {
 		return;
 	}
 
-	p.intro(pc.bgCyan(pc.black(" upgrade-pds ")));
+	p.intro(pc.bgCyan(pc.black(" upgrade-den ")));
 	printPlan(plan);
 	const installs = plan.dependencies.length > 0;
 	if (!installs && (!plan.from || plan.changelog.length === 0)) {
 		p.outro(
 			plan.skipped.length > 0
-				? "There is nothing for upgrade-pds to change. No files were changed."
-				: `The Cirrus packages are already on the ${plan.tag} release. No files were changed.`,
+				? "There is nothing for upgrade-den to change. No files were changed."
+				: `The Den packages are already on the ${plan.tag} release. No files were changed.`,
 		);
 		return;
 	}
@@ -163,10 +163,10 @@ async function upgrade(args: {
 
 const main = defineCommand({
 	meta: {
-		name: "upgrade-pds",
+		name: "upgrade-den",
 		version: packageJson.version,
 		description:
-			"Upgrade a Cirrus PDS project to an npm release tag and write its upgrade work order",
+			"Upgrade a Den PDS project to an npm release tag and write its upgrade work order",
 	},
 	args: {
 		cwd: {
@@ -182,7 +182,7 @@ const main = defineCommand({
 		from: {
 			type: "string",
 			description:
-				"@getcirrus/pds version the project was on, to cover release entries from before the installed version",
+				"@coywolf/den version the project was on, to cover release entries from before the installed version",
 		},
 		"dry-run": {
 			type: "boolean",

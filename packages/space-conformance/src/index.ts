@@ -1,5 +1,5 @@
 /**
- * @getcirrus/space-conformance – black-box conformance suite for atproto
+ * @coywolf/den-space-conformance – black-box conformance suite for atproto
  * spaces implementations (beta).
  *
  * One check model, multiple runners: the same tiered, citation-carrying

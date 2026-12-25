@@ -1091,7 +1091,7 @@ export class ATProtoOAuthProvider {
 	/**
 	 * Handle JWKS request (GET /oauth/jwks)
 	 *
-	 * Cirrus signs access tokens with HS256 (symmetric secret), so there are no
+	 * Den signs access tokens with HS256 (symmetric secret), so there are no
 	 * public keys to publish for token verification. The endpoint exists for
 	 * ecosystem compatibility — RFC 8414 marks `jwks_uri` as RECOMMENDED and
 	 * some OAuth clients fetch it unconditionally during discovery.

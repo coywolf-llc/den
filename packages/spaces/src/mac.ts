@@ -61,7 +61,7 @@ export interface SpaceCommit {
 /** The commit over a repo's persisted state. */
 export function buildCommit(params: {
 	spaceUri: string;
-	/** The repo author (the operator DID for every repo Cirrus serves). */
+	/** The repo author (the operator DID for every repo Den serves). */
 	repo: string;
 	state: RepoState;
 }): SpaceCommit {

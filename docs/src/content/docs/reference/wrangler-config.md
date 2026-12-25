@@ -1,6 +1,6 @@
 ---
 title: wrangler.jsonc
-description: The Cloudflare Worker config file Cirrus uses, with every field explained.
+description: The Cloudflare Worker config file Den uses, with every field explained.
 ---
 
 `wrangler.jsonc` is the Cloudflare Workers configuration. The scaffolded project ships with a pre-filled version. This page documents what each field controls.
@@ -64,15 +64,15 @@ Pick something unique to the account.
 
 ### `main`
 
-Entry point for the Worker. Always `src/index.ts` in a scaffolded project. The file re-exports the Cirrus Worker from `@getcirrus/pds`.
+Entry point for the Worker. Always `src/index.ts` in a scaffolded project. The file re-exports the Den Worker from `@coywolf/den`.
 
 ### `compatibility_date`
 
-The compatibility date for Cloudflare Workers runtime features. Cirrus requires at least `2024-04-03` for Durable Object RPC. Newer dates pick up newer runtime features. The scaffolder sets a recent date.
+The compatibility date for Cloudflare Workers runtime features. Den requires at least `2024-04-03` for Durable Object RPC. Newer dates pick up newer runtime features. The scaffolder sets a recent date.
 
 ### `compatibility_flags`
 
-Runtime feature flags. Cirrus needs `nodejs_compat` for some npm dependencies.
+Runtime feature flags. Den needs `nodejs_compat` for some npm dependencies.
 
 ## Vars
 
@@ -92,7 +92,7 @@ Changing `vars` requires a redeploy. Cloudflare does not hot-reload.
 
 The `name` is what the Worker code uses to look up the binding (`env.ACCOUNT`). The `class_name` matches the exported class in the Worker.
 
-Cirrus exports `AccountDurableObject` from its main entry. Do not rename the binding without coordinating with the Cirrus code.
+Den exports `AccountDurableObject` from its main entry. Do not rename the binding without coordinating with the Den code.
 
 ## Migrations
 
@@ -105,9 +105,9 @@ Cirrus exports `AccountDurableObject` from its main entry. Do not rename the bin
 ]
 ```
 
-The migrations block declares Durable Object class changes over time. `new_sqlite_classes` means the class uses Cloudflare's SQLite-backed Durable Objects (required for Cirrus).
+The migrations block declares Durable Object class changes over time. `new_sqlite_classes` means the class uses Cloudflare's SQLite-backed Durable Objects (required for Den).
 
-Adding a new migration block is necessary for renaming or removing the class. For ordinary updates of Cirrus, no migration changes are needed.
+Adding a new migration block is necessary for renaming or removing the class. For ordinary updates of Den, no migration changes are needed.
 
 ## R2 buckets
 
@@ -139,13 +139,13 @@ The bucket is created on first deploy if it does not exist.
 }
 ```
 
-Enables Cloudflare's Workers Logs. Required to see Cirrus's log output in the dashboard. No reason to disable for normal operation.
+Enables Cloudflare's Workers Logs. Required to see Den's log output in the dashboard. No reason to disable for normal operation.
 
 ## Things to avoid changing
 
-- **The `ACCOUNT` Durable Object binding name.** Cirrus reads `env.ACCOUNT` by that exact name.
-- **The `BLOBS` R2 binding name.** Cirrus reads `env.BLOBS` by that exact name.
-- **`new_sqlite_classes`.** Cirrus depends on SQLite-backed Durable Objects.
+- **The `ACCOUNT` Durable Object binding name.** Den reads `env.ACCOUNT` by that exact name.
+- **The `BLOBS` R2 binding name.** Den reads `env.BLOBS` by that exact name.
+- **`new_sqlite_classes`.** Den depends on SQLite-backed Durable Objects.
 
 ## Things safe to change
 

@@ -1,11 +1,11 @@
 ---
 title: Atproto spaces (beta)
-description: How Cirrus implements permissioned data — private and shared spaces — and how space data is kept isolated from your public repository.
+description: How Den implements permissioned data — private and shared spaces — and how space data is kept isolated from your public repository.
 ---
 
 **Spaces** are the AT Protocol's proposal for permissioned data ([proposal 0016](https://github.com/bluesky-social/proposals/tree/main/0016-permissioned-data)): records that live on your PDS like public records do, but are only readable by people the space's owner has authorized. A private bookmarks collection, a members-only forum, a shared group — each is a space.
 
-Cirrus implements the spaces beta behind the `SPACES_ENABLED` flag. The protocol is in **beta**: it is published in stable `@atproto` releases, but it can still change. See [Enable spaces](/guides/enable-spaces/) for setup, and read the caveats below before turning it on.
+Den implements the spaces beta behind the `SPACES_ENABLED` flag. The protocol is in **beta**: it is published in stable `@atproto` releases, but it can still change. See [Enable spaces](/guides/enable-spaces/) for setup, and read the caveats below before turning it on.
 
 ## What a space is
 
@@ -19,9 +19,9 @@ That's an **authority** (the DID that owns the space and decides who may read it
 
 Every participant stores _their own_ records for a space in their own PDS — their **permissioned repo** for that space. Reading a space means collecting the repos of its writers from wherever each is hosted.
 
-## The three roles Cirrus plays
+## The three roles Den plays
 
-Because Cirrus is single-user, one account wears three hats:
+In standalone mode, one account wears three hats:
 
 - **Repo host** — serving your own permissioned repos, one per space you have written into, whether you own the space or not.
 - **Space host** — for spaces you own: issuing credentials to readers, tracking who has written (and who has been removed), notifying syncers of those changes, and managing membership.
@@ -35,7 +35,7 @@ Reading a space requires a **space credential** from its authority. The flow:
 2. The app generates a P-256 key and asks the space's authority for a **credential** bound to it: a ten-minute JWT. A space that is publicly readable issues one without a delegation token.
 3. Every read presents the credential with an HTTP message signature by that key, naming the service it is addressed to. A stolen credential is useless without the key, and a signed request for one host can't be replayed at another.
 
-Whether the authority grants a credential is up to the space's **policy**. Cirrus implements the three baseline policies every PDS supports:
+Whether the authority grants a credential is up to the space's **policy**. Den implements the three baseline policies every PDS supports:
 
 - **personalspace**: only you. For bookmarks, drafts, mutes.
 - **memberspace**: a member list you manage, where each member can be allowed to read, to write, or both. It can be opened to everyone for reading (`publicRead`) or writing (`publicWrite`), and restricted to named apps (`allowedApps`, checked against client attestations).
@@ -51,7 +51,7 @@ Writes never use credentials: they're ordinary authenticated requests to your ow
 
 Space data isn't signed. Instead, your PDS has a second key, published in your DID document as `#atproto_kem`. A syncer reading your repo sends an ephemeral key with each request, both sides derive a one-off shared secret, and your PDS returns a MAC: an HTTP message signature keyed by that secret, over an `Atproto-Space-Commit` or `Atproto-Space-Record` header describing the data. The syncer knows the data is yours; but because the syncer could have computed the same MAC itself, a leaked response proves nothing to anyone else. That's the point: private data shouldn't come with a signature that lets it be passed around as authentic.
 
-Cirrus can't serve space data to syncers without this key. `pds spaces kem` creates it; see [Enable spaces](/guides/enable-spaces/).
+Den can't serve space data to syncers without this key. `pds spaces kem` creates it; see [Enable spaces](/guides/enable-spaces/).
 
 ## Blobs
 
@@ -71,7 +71,7 @@ which deletes all space data — and _can only_ delete space data. There is no m
 
 ## Beta caveats
 
-- **Interop first.** Cirrus targets the reference PDS (`@atproto/pds`) and apps like bulletin.my. The beta can still change, and a breaking change would again mean `pds spaces reset`; the release notes say when an upgrade needs it.
+- **Interop first.** Den targets the reference PDS (`@atproto/pds`) and apps like bulletin.my. The beta can still change, and a breaking change would again mean `pds spaces reset`; the release notes say when an upgrade needs it.
 - **Migration is new.** The protocol can now move space data between hosts: `pds spaces export` writes each space repo as a STAR archive (and, for spaces you own, the space's policy, members and writers as a space meta archive), which `com.atproto.space.importSpaceMeta` and `importRepo` accept on the new host. Notification registrations, revoked credentials and deleted-space tombstones don't move. Nothing migrates across a breaking schema change: that's still `pds spaces reset`.
 - **Access control, not encryption.** Space data is not encrypted at rest beyond what R2 and Durable Object storage already do. Your PDS (and any space host) can read what it stores.
-- **Ordinary dependencies.** `@getcirrus/spaces` depends on the stable `@atproto/space`, `@atproto/crypto` and `@atproto/lex-*` releases like any other package, rather than bundling pinned alpha builds.
+- **Ordinary dependencies.** `@coywolf/den-spaces` depends on the stable `@atproto/space`, `@atproto/crypto` and `@atproto/lex-*` releases like any other package, rather than bundling pinned alpha builds.

@@ -3,7 +3,7 @@ import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 import tailwind from "@tailwindcss/vite";
 
-// Resolve @getcirrus/space-conformance to its TypeScript source rather than
+// Resolve @coywolf/den-space-conformance to its TypeScript source rather than
 // its built dist. Vite compiles the source directly, so the app build no
 // longer depends on the package having been built first — the Workers
 // Build (which runs `vite build` without building workspace deps) would
@@ -17,7 +17,7 @@ export default defineConfig({
 	plugins: [solid(), tailwind()],
 	resolve: {
 		alias: {
-			"@getcirrus/space-conformance": conformanceSrc,
+			"@coywolf/den-space-conformance": conformanceSrc,
 		},
 	},
 	server: {

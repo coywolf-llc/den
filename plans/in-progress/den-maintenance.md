@@ -139,3 +139,9 @@ The branch is 41 commits ahead of `758b7bd8b8df0791cbfca164e264b5eed9822e53` (PD
 The [missing record key test](../../packages/pds/test/xrpc.test.ts) must address the configured local DID. A literal placeholder previously selected the remote proxy. Require a local missing-parameter response and zero fetch calls.
 
 The [missing service test](../../packages/pds/test/proxy.test.ts) must resolve a synthetic DID successfully before rejecting an absent service. Normalize the fetch argument, which can be a URL object, and allow only the expected document lookup. The previous string comparison let that request reach the network. Both corrections affect tests only.
+
+## Coywolf package names
+
+Build the PDS with `pnpm --filter '@coywolf/den...' build`. The older commands and hashes above describe historical revisions. Keep the upstream remote read-only and review upstream fixes separately. Retain protocol probe identifiers, license notices, original changelogs, and the `pds` operator command. Source directories retain their original names to simplify upstream comparisons.
+
+The standalone generator embeds the local server version during its build. The updater accepts only the Den packages in [its allowlist](../../packages/upgrade-pds/src/packages.ts). See [release preparation](../../RELEASING.md). Before changing a Dwelling pin, update its workspace imports, filters, lockfile and hashes together, then rerun integration checks.

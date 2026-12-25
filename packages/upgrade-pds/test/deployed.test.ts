@@ -11,7 +11,7 @@ describe("fetchDeployedVersion", () => {
 			"pds.example.com",
 			async (input) => {
 				requested.push(requestUrl(input).href);
-				return jsonResponse({ status: "ok", version: "cirrus 0.17.1" });
+				return jsonResponse({ status: "ok", version: "den 0.17.1" });
 			},
 		);
 

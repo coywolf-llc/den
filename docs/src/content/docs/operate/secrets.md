@@ -3,7 +3,7 @@ title: Manage secrets and rotate keys
 description: Cloudflare Worker secrets, how to rotate them safely, and what each secret controls.
 ---
 
-Cirrus stores four Worker secrets, each with a different lifetime and rotation profile:
+Den stores four Worker secrets, each with a different lifetime and rotation profile:
 
 | Secret | Controls | Rotation cost |
 |---|---|---|
@@ -117,7 +117,7 @@ The DID is preserved. Existing signed commits remain verifiable against the prev
 
 ### For did:web
 
-For `did:web`, the DID document is served by Cirrus itself. Rotation is simpler but breaks cryptographic continuity:
+For `did:web`, the DID document is served by Den itself. Rotation is simpler but breaks cryptographic continuity:
 
 1. Generate a new signing key. This uploads `SIGNING_KEY` and updates `SIGNING_KEY_PUBLIC` in `wrangler.jsonc`:
    ```bash

@@ -1,5 +1,5 @@
 ---
-"@getcirrus/pds": patch
+"@coywolf/den": patch
 ---
 
 The PDS now uses the account selected for each request to sign service and Spaces tokens. It also checks that the configured private and public signing keys match. Existing installations with matching keys need no configuration changes.

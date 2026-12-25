@@ -1,3 +1,4 @@
+import { isDenPackage } from "./packages.js";
 import semver from "semver";
 
 import type { GitHubRepository } from "./types.js";
@@ -6,8 +7,8 @@ export interface RegistryRelease {
 	name: string;
 	version: string;
 	repository?: GitHubRepository;
-	/** `@getcirrus/*` dependencies pinned to an exact version, as Changesets publishes `workspace:*`. */
-	cirrusDependencies: Record<string, string>;
+	/** Den dependencies pinned to an exact version, as Changesets publishes `workspace:*`. */
+	denDependencies: Record<string, string>;
 }
 
 /** npm has no such package, version, or dist-tag. */
@@ -27,12 +28,12 @@ function githubRepository(value: unknown): GitHubRepository | undefined {
 	return { owner: match[1], repo: match[2], directory };
 }
 
-function cirrusDependencies(value: unknown): Record<string, string> {
+function denDependencies(value: unknown): Record<string, string> {
 	if (typeof value !== "object" || value === null) return {};
 	return Object.fromEntries(
 		Object.entries(value).filter(
 			(entry): entry is [string, string] =>
-				entry[0].startsWith("@getcirrus/") &&
+				isDenPackage(entry[0]) &&
 				typeof entry[1] === "string" &&
 				semver.valid(entry[1]) !== null,
 		),
@@ -47,7 +48,7 @@ export async function resolveRegistryRelease(
 ): Promise<RegistryRelease> {
 	const url = `https://registry.npmjs.org/${name.replace("/", "%2F")}/${encodeURIComponent(tagOrVersion)}`;
 	const response = await fetcher(url, {
-		headers: { Accept: "application/json", "User-Agent": "upgrade-pds" },
+		headers: { Accept: "application/json", "User-Agent": "upgrade-den" },
 	});
 	if (!response.ok) {
 		const message = `npm could not resolve ${name}@${tagOrVersion} (${response.status} ${response.statusText}).`;
@@ -70,6 +71,6 @@ export async function resolveRegistryRelease(
 		name,
 		version,
 		repository: githubRepository(field("repository")),
-		cirrusDependencies: cirrusDependencies(field("dependencies")),
+		denDependencies: denDependencies(field("dependencies")),
 	};
 }

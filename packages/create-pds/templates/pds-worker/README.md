@@ -191,13 +191,13 @@ dig TXT _atproto.alice.example.com
 
 ## Updating
 
-To move to a newer Cirrus release, run the updater from this directory:
+To move to a newer Den release, run the updater from this directory:
 
 ```bash
-npx upgrade-pds@latest
+npx @coywolf/upgrade-den@latest
 ```
 
-It updates `@getcirrus/pds`, installs it, and writes `.cirrus/UPGRADE.md`: the release notes between your version and the new one, with the build and deploy commands. Follow that file, or hand it to a coding agent, before deploying. See [Update a deployed PDS](https://cirrus.cloud/guides/update/).
+It updates `@coywolf/den`, installs it, and writes `.den/UPGRADE.md`: the release notes between your version and the new one, with the build and deploy commands. Follow that file, or hand it to a coding agent, before deploying. See [Update a deployed PDS](https://den.cloud/guides/update/).
 
 ## Project Structure
 
@@ -233,7 +233,7 @@ If migration fails partway through:
 
 - [AT Protocol Documentation](https://atproto.com)
 - [Cloudflare Workers Docs](https://developers.cloudflare.com/workers/)
-- [@getcirrus/pds Documentation](https://github.com/ascorbic/cirrus/tree/main/packages/pds)
+- [@coywolf/den Documentation](https://github.com/coywolf-llc/den/tree/main/packages/pds)
 - [Account Migration Guide](https://atproto.com/guides/account-migration)
 
 ## License

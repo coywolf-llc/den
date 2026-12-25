@@ -1,12 +1,12 @@
 {
-	"name": "cirrus",
+	"name": "den",
 	"private": true,
 	"version": "1.0.0",
-	"description": "Cirrus – A single-user AT Protocol PDS on Cloudflare Workers",
+	"description": "Den by Coywolf – An AT Protocol personal data server for Cloudflare Workers",
 	"scripts": {
-		"check": "pnpm run --filter '@getcirrus/*' --filter 'create-pds' --filter 'upgrade-pds' check",
-		"test": "pnpm run --filter '@getcirrus/*' --filter 'create-pds' --filter 'upgrade-pds' test",
-		"build": "pnpm run --filter '@getcirrus/*' --filter 'create-pds' --filter 'upgrade-pds' build",
+		"check": "pnpm run --filter '@coywolf/*' check",
+		"test": "pnpm run --filter '@coywolf/*' test",
+		"build": "pnpm run --filter '@coywolf/*' build",
 		"format": "prettier --write .",
 		"knip": "knip"
 	},

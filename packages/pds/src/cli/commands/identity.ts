@@ -2,7 +2,7 @@
  * Identity command - update DID document to point to new PDS
  *
  * This command handles the PLC operation flow for migrating identity
- * from source PDS to Cirrus. It:
+ * from source PDS to Den. It:
  * 1. Chooses the rotation keys: keys the user holds, an optional new
  *    recovery key, then this PDS's key. The source PDS's key is removed.
  * 2. Requests an email token from the source PDS

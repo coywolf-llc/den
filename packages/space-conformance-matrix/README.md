@@ -1,6 +1,6 @@
-# @getcirrus/space-conformance-matrix
+# @coywolf/den-space-conformance-matrix
 
-Runs [`@getcirrus/space-conformance`](../space-conformance) against the
+Runs [`@coywolf/den-space-conformance`](../space-conformance) against the
 **atproto reference PDS** — the implementation every space must interoperate
 with — so the suite is calibrated, not just self-consistent.
 
@@ -86,10 +86,10 @@ managing-app checks.
 ## Running
 
 ```bash
-pnpm --filter @getcirrus/space-conformance-matrix test
+pnpm --filter @coywolf/den-space-conformance-matrix test
 ```
 
-`@getcirrus/space-conformance` must be built first (`pnpm build`), which CI
+`@coywolf/den-space-conformance` must be built first (`pnpm build`), which CI
 does before `pnpm test`. The test also pins the suite's `ALPHA_BUILD` (the
 `@atproto/space` release it is calibrated against): bumping it without
 re-running and re-pinning this matrix fails it. The reference stack pulls `better-sqlite3` (a native

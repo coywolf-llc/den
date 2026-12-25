@@ -33,7 +33,7 @@ const SPACE_RECORD = {
 	defs: {
 		main: {
 			type: "space",
-			title: "Cirrus Check",
+			title: "Den Check",
 			collections: ["earth.cirrus.check.item", "earth.cirrus.check.result"],
 		},
 	},
@@ -164,7 +164,7 @@ describe("resolveSpaceDeclaration", () => {
 
 		expect(decl).not.toBeNull();
 		expect(decl?.type).toBe("space");
-		expect(decl?.title).toBe("Cirrus Check");
+		expect(decl?.title).toBe("Den Check");
 		expect(decl?.collections).toEqual([
 			"earth.cirrus.check.item",
 			"earth.cirrus.check.result",

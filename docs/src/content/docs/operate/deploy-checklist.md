@@ -37,7 +37,7 @@ pnpm run deploy
 ## After the first deploy
 
 - [ ] **Verify the PDS responds.** `curl https://pds.example.com/xrpc/com.atproto.server.describeServer` should return JSON.
-- [ ] **Verify the DID document is served.** `curl https://<did-host>/.well-known/did.json` (for `did:web`) or `curl https://plc.directory/<did>` (for `did:plc`) should list the Cirrus hostname and the correct public key.
+- [ ] **Verify the DID document is served.** `curl https://<did-host>/.well-known/did.json` (for `did:web`) or `curl https://plc.directory/<did>` (for `did:plc`) should list the Den hostname and the correct public key.
 - [ ] **Verify handle resolution.** `pds status` reports a green check on **Handle resolves**.
 - [ ] **Sign in from the Bluesky app.** Use the account password set during `pds init`. See [Sign in to Bluesky](/guides/sign-in-to-bluesky/).
 - [ ] **Confirm the firehose works.** Subscribe with `npx @atcute/cli sync subscribe-repos --pds https://pds.example.com`, then create a post and watch for an event.
@@ -47,12 +47,12 @@ pnpm run deploy
 - [ ] **Set up a passkey** for OAuth sign-ins. See [Set up passkey login](/guides/passkey-login/).
 - [ ] **Create an app password** for any third-party client that signs in. See [Create an app password](/guides/app-password/).
 - [ ] **Enable Cloudflare observability** for the Worker. The dashboard's **Workers & Pages → Analytics & Logs** section provides request counts, CPU time, and errors.
-- [ ] **Subscribe to the GitHub releases** for `@getcirrus/pds` to know when to update.
+- [ ] **Subscribe to the GitHub releases** for `@coywolf/den` to know when to update.
 
 ## Optional
 
 - [ ] **Custom hostname on the Worker.** If using a hostname other than `*.workers.dev`, add it as a custom domain in the Cloudflare dashboard. Cloudflare provisions the TLS certificate automatically.
-- [ ] **Cloudflare Access** in front of admin paths if running on a shared deploy. Cirrus does not need this for the public XRPC surface but it can lock down `/oauth/authorize` etc. if desired.
+- [ ] **Cloudflare Access** in front of admin paths if running on a shared deploy. Den does not need this for the public XRPC surface but it can lock down `/oauth/authorize` etc. if desired.
 
 ## A note on emergencies
 

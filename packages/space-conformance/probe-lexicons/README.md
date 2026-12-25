@@ -10,7 +10,7 @@ the canonical documents.
 An earlier iteration used `app.bsky.group` (the proposal's example type)
 and deliberately-unresolvable `test.conformance.*` collections. That works
 against implementations that are lenient about unresolvable lexicons
-(Cirrus, the reference alpha) but fails against any implementation that
+(Den, the reference alpha) but fails against any implementation that
 resolves lexicons dynamically and validates strictly — reported by a
 third-party implementer running the web checker. A conformance suite must
 not depend on the target's leniency, so the probe NSIDs live under an

@@ -145,9 +145,9 @@ app.get("/xrpc/_health", async (c) => {
 	try {
 		const accountDO = getAccountDO(c.env);
 		await accountDO.healthCheck();
-		return c.json({ status: "ok", version: `cirrus ${version}` });
+		return c.json({ status: "ok", version: `den ${version}` });
 	} catch {
-		return c.json({ status: "unhealthy", version: `cirrus ${version}` }, 503);
+		return c.json({ status: "unhealthy", version: `den ${version}` }, 503);
 	}
 });
 
@@ -159,7 +159,7 @@ app.get("/", async (c) => {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>☁️</title>
+<title>Den by Coywolf</title>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -173,7 +173,6 @@ body {
 	color: #000;
 	padding: 2rem;
 }
-.cloud { font-size: clamp(4rem, 15vw, 10rem); line-height: 1; }
 .name { font-size: clamp(1.5rem, 5vw, 3rem); font-weight: 700; letter-spacing: 0.2em; margin: 1rem 0; }
 .what { font-size: clamp(0.8rem, 2vw, 1rem); color: #666; max-width: 300px; text-align: center; }
 .handle { font-size: clamp(0.9rem, 2.5vw, 1.2rem); margin-top: 2rem; padding: 0.5rem 1rem; border: 2px solid #000; }
@@ -183,9 +182,8 @@ body {
 </style>
 </head>
 <body>
-<div class="cloud">☁️</div>
-<div class="name"><a href="https://github.com/ascorbic/cirrus">CIRRUS</a></div>
-<div class="what">a personal data server for the atmosphere</div>
+<div class="name"><a href="https://github.com/coywolf-llc/den">DEN</a></div>
+<div class="what">An AT Protocol personal data server by Coywolf</div>
 <div class="handle"><a href="https://bsky.app/profile/${handle}" target="_blank">@${handle}</a></div>
 <div class="version">v${version}</div>
 </body>
@@ -328,7 +326,7 @@ app.post("/xrpc/com.atproto.identity.updateHandle", requireAuth, (c) =>
 );
 
 // Identity management for outbound migration
-// These endpoints allow migrating FROM Cirrus to another PDS
+// These endpoints allow migrating FROM Den to another PDS
 app.post(
 	"/xrpc/com.atproto.identity.requestPlcOperationSignature",
 	requireAuth,

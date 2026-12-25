@@ -1,9 +1,9 @@
 ---
 title: Environment variables
-description: Public vars and secrets that Cirrus reads at startup, with what each one controls.
+description: Public vars and secrets that Den reads at startup, with what each one controls.
 ---
 
-Cirrus reads its configuration from Cloudflare Worker bindings. Public values live in `wrangler.jsonc` under `vars`; secret values are Worker secrets (or `.dev.vars` locally).
+Den reads its configuration from Cloudflare Worker bindings. Public values live in `wrangler.jsonc` under `vars`; secret values are Worker secrets (or `.dev.vars` locally).
 
 The Worker validates required variables at module load. A deploy missing a required value fails fast.
 
@@ -100,7 +100,7 @@ The R2 bucket for blob storage. The bucket is created on first deploy if it does
 ```jsonc
 {
   "r2_buckets": [
-    { "binding": "BLOBS", "bucket_name": "cirrus-blobs" }
+    { "binding": "BLOBS", "bucket_name": "den-blobs" }
   ]
 }
 ```

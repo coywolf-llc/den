@@ -223,7 +223,7 @@ export const initCommand = defineCommand({
 					"  • For did:web: Generate a new key (old signatures become unverifiable)",
 					"  • For did:plc: Use a recovery key if you have one",
 					"",
-					"See: https://github.com/ascorbic/cirrus#key-recovery",
+					"See: https://github.com/coywolf-llc/den/blob/main/packages/pds/README.md#rotation-and-recovery-keys",
 				].join("\n"),
 				"Key Recovery Required",
 			);

@@ -39,7 +39,7 @@ Once signed in, the app fetches the repository, refreshes the feed, and the acco
 
 ## Optional: register a passkey for OAuth sign-ins
 
-Passkeys in Cirrus are for the OAuth authorization flow. They are a secure way to login to other Atmosphere apps such as Leaflet or Tangled, without sharing your account password. They do **not** replace the password for the Bluesky app:
+Passkeys in Den are for the OAuth authorization flow. They are a secure way to login to other Atmosphere apps such as Leaflet or Tangled, without sharing your account password. They do **not** replace the password for the Bluesky app:
 
 ```bash
 pnpm pds passkey add
@@ -51,6 +51,6 @@ The command prints a URL (and QR code) that opens a registration page valid for 
 
 The PDS now serves a live Bluesky account. From here:
 
-- Read [How Cirrus is built](/concepts/architecture/) to understand what the deployment is doing.
+- Read [How Den is built](/concepts/architecture/) to understand what the deployment is doing.
 - Read [Monitor your PDS](/operate/monitor/) to keep an eye on it.
 - If running multiple accounts (one per Cloudflare Worker), repeat the install for each.

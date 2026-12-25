@@ -145,7 +145,7 @@ const listReposValidates: Check = {
 };
 
 // PDS health endpoint — a de-facto convention used by @atproto/pds and most
-// implementations (cirrus included). Returns { status, version }. Not in the
+// implementations (den included). Returns { status, version }. Not in the
 // formal spec but useful for surfacing the PDS's implementation name/version.
 const healthCheck: Check = {
 	id: "server.health",

@@ -25,7 +25,7 @@ The same-host file should return the DID as plain text. The TXT record should co
 
 - DNS has not propagated. Wait. Check from a different network.
 - The TXT record's DID does not match the account DID. Compare `pds status` against the TXT record.
-- The same-host file is not being served. Cirrus serves this automatically — if it is missing, the deploy is broken. Run `pds status` and check the Worker logs in the Cloudflare dashboard.
+- The same-host file is not being served. Den serves this automatically — if it is missing, the deploy is broken. Run `pds status` and check the Worker logs in the Cloudflare dashboard.
 
 For background, see [Choose a handle](/guides/choose-a-handle/).
 
@@ -33,7 +33,7 @@ For background, see [Choose a handle](/guides/choose-a-handle/).
 
 **Symptom:** `pds init` exits with **Key Recovery Required**.
 
-**Cause:** the project directory does not contain the signing key, and Cirrus refuses to overwrite an existing deployment with a fresh key.
+**Cause:** the project directory does not contain the signing key, and Den refuses to overwrite an existing deployment with a fresh key.
 
 **Recipe:**
 
@@ -78,7 +78,7 @@ This pushes a new `PASSWORD_HASH` to Cloudflare. Sign in with the new password.
 
 **Common causes:**
 
-- The blob is larger than 60 MB. This limit is enforced by Cirrus. Compress or resize the media.
+- The blob is larger than 60 MB. This limit is enforced by Den. Compress or resize the media.
 - The R2 bucket is not bound. Check `wrangler.jsonc` for the `BLOBS` binding. Redeploy if missing.
 - R2 is not enabled on the Cloudflare account. Enable it in the dashboard.
 
@@ -104,7 +104,7 @@ For the wire format, see [The firehose](/concepts/firehose/).
 curl https://plc.directory/<did>
 ```
 
-The returned document should list the Cirrus hostname and the current public key. If it does not, the PLC operation did not land — re-run `pnpm pds identity`.
+The returned document should list the Den hostname and the current public key. If it does not, the PLC operation did not land — re-run `pnpm pds identity`.
 
 **For `did:web`:**
 
@@ -112,7 +112,7 @@ The returned document should list the Cirrus hostname and the current public key
 curl https://<domain>/.well-known/did.json
 ```
 
-Cirrus serves this from the Worker. If the public key is wrong, update `SIGNING_KEY_PUBLIC` (a `var` in `wrangler.jsonc`) so it matches the active `SIGNING_KEY`. If the hostname or handle is wrong, fix the corresponding `vars` entry. Redeploy with `pnpm run deploy`.
+Den serves this from the Worker. If the public key is wrong, update `SIGNING_KEY_PUBLIC` (a `var` in `wrangler.jsonc`) so it matches the active `SIGNING_KEY`. If the hostname or handle is wrong, fix the corresponding `vars` entry. Redeploy with `pnpm run deploy`.
 
 ## Migration fails partway through
 
@@ -138,5 +138,5 @@ The source account is not affected until the PLC rotation lands.
 ## When all else fails
 
 - Check the Cloudflare dashboard's Worker logs for runtime errors.
-- Check the [GitHub issues](https://github.com/ascorbic/cirrus/issues) for a matching report.
-- Open a new issue with the Worker logs, the `pds status` output, and the version of `@getcirrus/pds` in use.
+- Check the [GitHub issues](https://github.com/coywolf-llc/den/issues) for a matching report.
+- Open a new issue with the Worker logs, the `pds status` output, and the version of `@coywolf/den` in use.

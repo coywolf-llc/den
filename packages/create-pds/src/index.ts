@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * create-pds - Create a new AT Protocol PDS on Cloudflare Workers
+ * create-den - Create a new AT Protocol PDS on Cloudflare Workers
  */
 import { defineCommand, runMain } from "citty";
 import * as p from "@clack/prompts";
@@ -10,23 +10,12 @@ import { existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import cli from "../package.json" with { type: "json" };
+import pds from "../../pds/package.json" with { type: "json" };
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-const BANNER = `
-        ☁️        ☁️  ☁️      ☁️           ☁️
-    ☁️      ☁️  ☁️      ☁️  ☁️    ☁️    ☁️
-  ☁️    ☁️        ☁️  ☁️      ☁️      ☁️    ☁️
-
-   ██████╗██╗██████╗ ██████╗ ██╗   ██╗███████╗
-  ██╔════╝██║██╔══██╗██╔══██╗██║   ██║██╔════╝
-  ██║     ██║██████╔╝██████╔╝██║   ██║███████╗
-  ██║     ██║██╔══██╗██╔══██╗██║   ██║╚════██║
-  ╚██████╗██║██║  ██║██║  ██║╚██████╔╝███████║
-   ╚═════╝╚═╝╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝
-    ☁️      ☁️  ☁️      ☁️  ☁️    ☁️    ☁️  ☁️
-  ☁️    ☁️  Your personal data server  ☁️    ☁️
-     ☁️    ☁️     ☁️  ☁️      ☁️      ☁️    ☁️
-`;
+const BANNER = "Den by Coywolf · AT Protocol personal data server";
 
 type PackageManager = "npm" | "yarn" | "pnpm" | "bun";
 
@@ -113,27 +102,10 @@ async function replaceInFile(
 	await writeFile(filePath, content);
 }
 
-async function getLatestPdsVersion(): Promise<string> {
-	try {
-		const response = await fetch(
-			"https://registry.npmjs.org/@getcirrus/pds/latest",
-		);
-		if (!response.ok) {
-			throw new Error(`Failed to fetch: ${response.status}`);
-		}
-		const data = (await response.json()) as { version: string };
-		if (data.version) {
-			return data.version;
-		}
-	} catch {}
-	// Fallback to a known version if fetch fails
-	return "^0.2.0";
-}
-
 const main = defineCommand({
 	meta: {
-		name: "create-pds",
-		version: "0.0.0",
+		name: "create-den",
+		version: cli.version,
 		description: "Create a new AT Protocol PDS on Cloudflare Workers",
 	},
 	args: {
@@ -259,10 +231,6 @@ const main = defineCommand({
 
 		// Copy template
 		const spinner = p.spinner();
-		spinner.start("Fetching latest @getcirrus/pds version...");
-		const pdsVersion = await getLatestPdsVersion();
-		spinner.stop(`Using @getcirrus/pds ${pdsVersion}`);
-
 		spinner.start("Copying template...");
 
 		const templateDir = join(__dirname, "..", "templates", "pds-worker");
@@ -271,7 +239,7 @@ const main = defineCommand({
 		// Replace placeholders in package.json
 		await replaceInFile(join(targetDir, "package.json"), {
 			name: projectName,
-			pdsVersion: `^${pdsVersion}`,
+			pdsVersion: pds.version,
 		});
 
 		spinner.stop("Template copied");

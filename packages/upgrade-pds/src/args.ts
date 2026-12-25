@@ -20,7 +20,7 @@ export function validateOptions(options: {
 	}
 	if (options.from !== undefined && semver.valid(options.from) === null) {
 		throw new Error(
-			"--from takes the exact @getcirrus/pds version the project was on, such as 0.18.0.",
+			"--from takes the exact @coywolf/den version the project was on, such as 0.18.0.",
 		);
 	}
 }

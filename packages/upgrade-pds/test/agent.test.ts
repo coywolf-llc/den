@@ -9,7 +9,7 @@ const plan: UpgradePlan = {
 	tag: "latest",
 	dependencies: [
 		{
-			name: "@getcirrus/pds",
+			name: "@coywolf/den",
 			section: "dependencies",
 			from: "^0.18.0",
 			to: "^0.19.0",
@@ -20,7 +20,7 @@ const plan: UpgradePlan = {
 	skipped: [],
 	transitive: [],
 	changelog: [],
-	guidePath: "/pds/.cirrus/UPGRADE.md",
+	guidePath: "/pds/.den/UPGRADE.md",
 	commands: {
 		install: "pnpm install",
 		statusDev: "pnpm exec pds status --dev",
@@ -30,7 +30,7 @@ const plan: UpgradePlan = {
 
 describe("agentUsage", () => {
 	it("gives the command that applies the plan", () => {
-		expect(agentUsage(plan)).toContain("npx upgrade-pds@latest --yes\n");
+		expect(agentUsage(plan)).toContain("npx @coywolf/upgrade-den@latest --yes\n");
 	});
 
 	it("repeats the tag and from version in that command", () => {
@@ -41,13 +41,13 @@ describe("agentUsage", () => {
 				from: "0.17.1",
 				fromSource: "option",
 			}),
-		).toContain("npx upgrade-pds@latest --to next --from 0.17.1 --yes\n");
+		).toContain("npx @coywolf/upgrade-den@latest --to next --from 0.17.1 --yes\n");
 	});
 
 	it("leaves out a from version the updater worked out from production", () => {
 		expect(
 			agentUsage({ ...plan, from: "0.17.1", fromSource: "deployed" }),
-		).toContain("npx upgrade-pds@latest --yes\n");
+		).toContain("npx @coywolf/upgrade-den@latest --yes\n");
 	});
 
 	it("says what applying changes and what it leaves alone", () => {
@@ -55,7 +55,7 @@ describe("agentUsage", () => {
 
 		expect(usage).toContain("Nothing was changed.");
 		expect(usage).toContain("pnpm install");
-		expect(usage).toContain("/pds/.cirrus/UPGRADE.md");
+		expect(usage).toContain("/pds/.den/UPGRADE.md");
 		expect(usage).toContain("does not edit the wrangler config");
 	});
 
@@ -71,7 +71,7 @@ describe("agentNextSteps", () => {
 	it("tells the agent to read and follow the work order, and not to deploy unasked", () => {
 		const steps = agentNextSteps(plan);
 
-		expect(steps).toContain("Read /pds/.cirrus/UPGRADE.md");
+		expect(steps).toContain("Read /pds/.den/UPGRADE.md");
 		expect(steps).toContain("Do not deploy");
 	});
 });

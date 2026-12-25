@@ -51,7 +51,7 @@ The `pds init` wizard asks for this value.
 
 ## Why it is hard to change
 
-The Durable Object's storage is tied to the region. Moving a Durable Object to a new region means exporting its state, recreating the Durable Object in the new region, and importing. Cirrus does not automate this. Manual migration is possible but is functionally the same as setting up a new PDS and migrating the account to it.
+The Durable Object's storage is tied to the region. Moving a Durable Object to a new region means exporting its state, recreating the Durable Object in the new region, and importing. Den does not automate this. Manual migration is possible but is functionally the same as setting up a new PDS and migrating the account to it.
 
 The R2 bucket's region is similarly sticky. Cloudflare does not offer a one-click region change.
 
@@ -66,7 +66,7 @@ For compliance-driven cases (an account that must legally remain in the EU), use
 For accounts that move geographically (someone who travels for half the year), **`auto`** lets Cloudflare pick at first deploy. The placement does not follow the account afterward.
 
 :::note[FedRamp support]
-If you are a government user and need to deploy your Cirrus PDS to a FedRamp region, contact [Matt Kane](https://bsky.app/profile/mk.gg) for custom support.
+If you are a government user and need to deploy your Den PDS to a FedRamp region, contact [Matt Kane](https://bsky.app/profile/mk.gg) for custom support.
 :::
 
 ## Reading the current placement

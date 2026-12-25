@@ -171,8 +171,8 @@ const KEY_BACKUP_TEXT: Record<
 	signing: {
 		name: "signing key",
 		label: "Signing Key",
-		title: "Cirrus PDS Signing Key",
-		heading: "CIRRUS PDS SIGNING KEY",
+		title: "Den PDS Signing Key",
+		heading: "DEN PDS SIGNING KEY",
 		filePrefix: "signing-key-backup",
 		tag: "signing-key",
 		warning: "WARNING: This key controls your identity!",
@@ -227,7 +227,7 @@ async function saveTo1Password(
 				itemName,
 				`notesPlain=${notes}`,
 				"--tags",
-				`cirrus,pds,${text.tag}`,
+				`den,pds,${text.tag}`,
 			],
 			{ stdio: ["ignore", "pipe", "pipe"] },
 		);
@@ -277,7 +277,7 @@ export async function savePasswordTo1Password(
 				`password=${password}`,
 				"--url=https://bsky.app",
 				"--tags",
-				"cirrus,pds,bluesky",
+				"den,pds,bluesky",
 			],
 			{ stdio: ["ignore", "pipe", "pipe"] },
 		);

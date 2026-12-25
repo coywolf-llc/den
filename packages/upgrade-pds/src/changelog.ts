@@ -119,7 +119,7 @@ export async function fetchChangelogRange(
 	const path = posix.join(repository.directory, "CHANGELOG.md");
 	const url = `https://raw.githubusercontent.com/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.repo)}/refs/tags/${encodeURIComponent(tag)}/${path.split("/").map(encodeURIComponent).join("/")}`;
 	const response = await fetcher(url, {
-		headers: { "User-Agent": "upgrade-pds" },
+		headers: { "User-Agent": "upgrade-den" },
 	});
 	if (!response.ok) {
 		throw new Error(

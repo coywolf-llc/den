@@ -3,7 +3,7 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>CIRRUS</title>
+		<title>DEN</title>
 		<style>
 			* {
 				margin: 0;
@@ -403,7 +403,7 @@
 	</head>
 	<body>
 		<header>
-			<div class="brand">&#9729;&#65039; CIRRUS</div>
+			<div class="brand">DEN</div>
 			<div class="server-info">
 				<span class="hostname" id="cfg-hostname"></span>
 				<span class="ver" id="cfg-version"></span>
@@ -455,7 +455,7 @@
 
 		<script>
 			{
-				const CONFIG = window.__CIRRUS_CONFIG || {};
+				const CONFIG = window.__DEN_CONFIG || {};
 				const BASE = window.location.origin;
 				const RELAY = "https://bsky.network";
 				const DID = CONFIG.did || "";
@@ -468,7 +468,7 @@
 
 				// -- Populate config into DOM --
 				const applyConfig = () => {
-					document.title = `CIRRUS \u00b7 ${CONFIG.hostname || ""}`;
+					document.title = `DEN \u00b7 ${CONFIG.hostname || ""}`;
 					$("cfg-hostname").textContent = CONFIG.hostname || "";
 					$("cfg-version").textContent = CONFIG.version
 						? `v${CONFIG.version}`
@@ -780,7 +780,7 @@
 		<script>
 			// -- Spaces (alpha) panel --
 			{
-				const CONFIG = window.__CIRRUS_CONFIG || {};
+				const CONFIG = window.__DEN_CONFIG || {};
 				const BASE = window.location.origin;
 				const section = document.getElementById("spaces-section");
 				const body = document.getElementById("spaces-body");

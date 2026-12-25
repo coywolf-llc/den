@@ -51,14 +51,14 @@ function renderPackages(plan: UpgradePlan): string {
 					(change) =>
 						`- \`${change.name}\`: \`${change.fromVersion}\` → \`${change.toVersion}\` (\`${change.from}\` → \`${change.to}\`)${
 							plan.from &&
-							change.name === "@getcirrus/pds" &&
+							change.name === "@coywolf/den" &&
 							plan.from !== change.fromVersion
 								? `, with release entries from \`${plan.from}\``
 								: ""
 						}`,
 				)
 			: [
-					`All direct Cirrus packages were already on the \`${plan.tag}\` release.`,
+					`All direct Den packages were already on the \`${plan.tag}\` release.`,
 				];
 	const skipped = plan.skipped.map(
 		(dependency) =>
@@ -66,7 +66,7 @@ function renderPackages(plan: UpgradePlan): string {
 	);
 	const transitive =
 		plan.transitive.length > 0
-			? `\n\nInstalled through \`@getcirrus/pds\`${plan.from ? `, compared with its \`${plan.from}\` release` : ""}:\n\n${plan.transitive
+			? `\n\nInstalled through \`@coywolf/den\`${plan.from ? `, compared with its \`${plan.from}\` release` : ""}:\n\n${plan.transitive
 					.map((change) =>
 						change.fromVersion
 							? `- \`${change.name}\`: \`${change.fromVersion}\` → \`${change.toVersion}\``
@@ -125,9 +125,9 @@ export function renderUpgradeGuide(plan: UpgradePlan): string {
 		plan.changelog.length > 0
 			? renderEntries(plan.changelog)
 			: "No release entries were crossed by this update.";
-	return `# Cirrus upgrade work order
+	return `# Den upgrade work order
 
-This file is the handoff for upgrading the Cirrus PDS project at \`${plan.projectRoot}\` to the npm \`${plan.tag}\` release.${plan.deployed ? ` Production at \`${plan.deployed.hostname}\` reports \`@getcirrus/pds\` \`${plan.deployed.version}\`.` : ""}${plan.from ? ` It covers the releases after \`@getcirrus/pds\` \`${plan.from}\`, the version ${plan.fromSource === "deployed" ? "production is running" : "given with \`--from\`"}.` : ""} ${plan.dependencies.length > 0 ? "The updater changed the Cirrus packages listed below and installed them." : "The updater did not change any package."} It did not edit the wrangler config or the worker source, set a secret, or deploy.
+This file is the handoff for upgrading the Den PDS project at \`${plan.projectRoot}\` to the npm \`${plan.tag}\` release.${plan.deployed ? ` Production at \`${plan.deployed.hostname}\` reports \`@coywolf/den\` \`${plan.deployed.version}\`.` : ""}${plan.from ? ` It covers the releases after \`@coywolf/den\` \`${plan.from}\`, the version ${plan.fromSource === "deployed" ? "production is running" : "given with \`--from\`"}.` : ""} ${plan.dependencies.length > 0 ? "The updater changed the Den packages listed below and installed them." : "The updater did not change any package."} It did not edit the wrangler config or the worker source, set a secret, or deploy.
 
 ## Package changes
 

@@ -1,9 +1,9 @@
 ---
 title: OAuth 2.1 surface
-description: The OAuth endpoints Cirrus exposes, the supported features, and the wire-level details.
+description: The OAuth endpoints Den exposes, the supported features, and the wire-level details.
 ---
 
-Cirrus bundles a full OAuth 2.1 provider (`@getcirrus/oauth-provider`) inside the PDS Worker. The provider handles authorisation, token issuance, revocation, and discovery. There is no separate service.
+Den bundles a full OAuth 2.1 provider (`@coywolf/den-oauth-provider`) inside the PDS Worker. The provider handles authorisation, token issuance, revocation, and discovery. There is no separate service.
 
 This page documents the wire surface. For the higher-level pick-an-auth-method overview, see [Authentication methods](/concepts/auth/).
 
@@ -65,9 +65,9 @@ Revokes a token (access or refresh). Returns 200 on success per the spec.
 
 [Demonstrating Proof of Possession](https://datatracker.ietf.org/doc/html/rfc9449) binds tokens to a client-held key pair. Every authenticated request includes a `DPoP` header with a JWT signed by the client's private key.
 
-Access tokens are opaque random strings, not JWTs. The DPoP binding lives server-side: when the token is issued, Cirrus stores the JWK thumbprint (`jkt`) of the client's DPoP key alongside the token.
+Access tokens are opaque random strings, not JWTs. The DPoP binding lives server-side: when the token is issued, Den stores the JWK thumbprint (`jkt`) of the client's DPoP key alongside the token.
 
-On each authenticated request, Cirrus validates:
+On each authenticated request, Den validates:
 
 - The DPoP JWT signature against the public key embedded in the proof's header.
 - The JWK thumbprint of the proof matches the `jkt` recorded for the access token.
@@ -78,17 +78,17 @@ On each authenticated request, Cirrus validates:
 
 A stolen access token alone is not usable without the corresponding private key.
 
-The supported DPoP signing algorithms are listed in the discovery metadata. Cirrus accepts ES256.
+The supported DPoP signing algorithms are listed in the discovery metadata. Den accepts ES256.
 
 ## Scopes
 
-OAuth tokens carry granular scopes. Cirrus checks the scope of the access token against the called endpoint.
+OAuth tokens carry granular scopes. Den checks the scope of the access token against the called endpoint.
 
 Every token carries the base `atproto` scope. On top of that, the grammar supports:
 
 - **Granular permissions** for the five resource types: `repo:`, `rpc:`, `blob:`, `account:`, `identity:`. Each takes structured arguments (for example `repo:app.bsky.feed.post?action=create` or `rpc:app.bsky.feed.getTimeline?aud=did:web:api.bsky.app`).
 - **Legacy transition scopes** for back-compat with pre-granular clients: `transition:generic` covers everything except `account:` permissions, `transition:email` adds `account:email`, `transition:chat.bsky` adds RPC access for `chat.bsky.*`.
-- **Permission-set includes** of the form `include:<nsid>?aud=<did>`. Cirrus resolves these at authorize-time via the client's published permission set and expands them inline into concrete granular scopes before the auth code is stored, so resource-server checks never need network access.
+- **Permission-set includes** of the form `include:<nsid>?aud=<did>`. Den resolves these at authorize-time via the client's published permission set and expands them inline into concrete granular scopes before the auth code is stored, so resource-server checks never need network access.
 
 The metadata advertises the supported scope tokens (`atproto`, the five granular resources, the three transition scopes, and `include` when a permission-set resolver is configured).
 
@@ -102,7 +102,7 @@ The supported challenge method is `S256`.
 
 ## Client metadata
 
-Cirrus discovers client metadata from the client's `client_id` URL. The client publishes a JSON document describing itself (name, redirect URIs, supported scopes). This eliminates the registration step in conventional OAuth.
+Den discovers client metadata from the client's `client_id` URL. The client publishes a JSON document describing itself (name, redirect URIs, supported scopes). This eliminates the registration step in conventional OAuth.
 
 The `client_id` is the URL of the metadata document, for example `https://my-client.example.com/client-metadata.json`.
 
@@ -121,7 +121,7 @@ A typical client flow:
 3. Push the authorisation request to `/oauth/par`.
 4. Redirect the user to `/oauth/authorize?request_uri=...`.
 5. On callback, exchange the code at `/oauth/token` with a DPoP proof.
-6. Use the access token (with a DPoP proof on each request) against any Cirrus XRPC endpoint.
+6. Use the access token (with a DPoP proof on each request) against any Den XRPC endpoint.
 
 For a reference implementation in TypeScript, see the [atproto OAuth client library](https://github.com/bluesky-social/atproto/tree/main/packages/oauth/oauth-client).
 
@@ -130,4 +130,4 @@ For a reference implementation in TypeScript, see the [atproto OAuth client libr
 - **Implicit flow.** Not part of OAuth 2.1.
 - **Resource owner password credentials grant.** Not part of OAuth 2.1.
 - **Client secrets.** Replaced by DPoP + client metadata discovery.
-- **Token introspection endpoint.** Cirrus does not expose `/oauth/introspect`.
+- **Token introspection endpoint.** Den does not expose `/oauth/introspect`.

@@ -425,7 +425,7 @@ export function App() {
 			<div class="min-h-dvh flex flex-col">
 				<header class="px-6 py-4 flex items-center justify-between text-sm">
 					<a href="/" class="flex items-center gap-2 no-underline">
-						<span aria-hidden>☁️</span>
+						<span aria-hidden>Den</span>
 						<span class="font-bold tracking-[0.2em]">PDS CHECK</span>
 					</a>
 					<div class="flex items-center gap-4">
@@ -445,10 +445,10 @@ export function App() {
 							)}
 						</Show>
 						<a
-							href="https://github.com/ascorbic/cirrus"
+							href="https://github.com/coywolf-llc/den"
 							class="text-faint hover:text-ink"
 						>
-							ascorbic/cirrus
+							coywolf-llc/den
 						</a>
 					</div>
 				</header>
@@ -456,7 +456,7 @@ export function App() {
 				<main class="flex-1 grid place-items-center px-6 py-12">
 					<div class="w-full max-w-md">
 						<h1 class="font-bold tracking-[0.25em] text-2xl text-center mt-6">
-							☁️ PDS CHECK
+							Den PDS CHECK
 						</h1>
 
 						<form onSubmit={(event) => event.preventDefault()} class="mt-10">
@@ -590,7 +590,7 @@ export function App() {
 
 				<footer class="px-6 py-4 text-xs text-faint flex justify-between">
 					<span>no data leaves your browser</span>
-					<a href="https://github.com/ascorbic/cirrus" class="hover:text-ink">
+					<a href="https://github.com/coywolf-llc/den" class="hover:text-ink">
 						source
 					</a>
 				</footer>
@@ -609,7 +609,7 @@ function ConfirmWritesView(props: {
 		<div class="min-h-dvh flex flex-col">
 			<header class="px-6 py-4 flex items-center justify-between text-sm border-b border-line">
 				<a href="/" class="flex items-center gap-2">
-					<span aria-hidden>☁️</span>
+					<span aria-hidden>Den</span>
 					<span class="font-bold tracking-[0.2em]">CHECK</span>
 				</a>
 				<button
@@ -718,7 +718,7 @@ function ConfirmSpacesView(props: {
 		<div class="min-h-dvh flex flex-col">
 			<header class="px-6 py-4 flex items-center justify-between text-sm border-b border-line">
 				<a href="/" class="flex items-center gap-2">
-					<span aria-hidden>☁️</span>
+					<span aria-hidden>Den</span>
 					<span class="font-bold tracking-[0.2em]">CHECK</span>
 				</a>
 				<button
@@ -810,7 +810,7 @@ function CallbackView(props: { state: BootState }) {
 		<div class="min-h-dvh grid place-items-center px-6">
 			<div class="text-center max-w-md">
 				<div class="text-6xl" aria-hidden>
-					☁️
+					Den
 				</div>
 				<Show
 					when={props.state.kind === "callback-error"}

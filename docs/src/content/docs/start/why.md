@@ -27,14 +27,12 @@ A PDS is not a replacement for backups. The signing key is the only piece of the
 
 ## Reasons not to run one
 
-**Cloudflare is the dependency.** Cirrus is designed for the Cloudflare Workers platform and uses Durable Objects and R2 directly. Running on a different provider would require a different PDS implementation.
+**Cloudflare is the dependency.** Den is designed for the Cloudflare Workers platform and uses Durable Objects and R2 directly. Running on a different provider would require a different PDS implementation.
 
 **Operational responsibility shifts.** A self-hosted PDS means the operator handles secrets, key rotation, version upgrades, and DNS. The amount of work is small, but it is not zero.
 
-**Cirrus is beta software.** Account migration has been tested and verified, but unexpected behaviour is still possible. See [Status and roadmap](/project/status/) for the current state.
+**Den is beta software.** Account migration has been tested and verified, but unexpected behaviour is still possible. See [Status and roadmap](/project/status/) for the current state.
 
-## When Cirrus is a good fit
+## When Den is a good fit
 
-Cirrus is built for one person hosting one account. It is appropriate for individuals who want to control their own identity on the AT Protocol network, are comfortable running `npx`, and are willing to use Cloudflare as the underlying platform.
-
-Multi-tenant hosting, organisations running many accounts, or anyone who needs admin/moderation features for users other than themselves should use a different PDS implementation. The reference implementation from Bluesky is the right starting point.
+Standalone mode is for people who want to host their own account on Cloudflare. Member mode lets an application manage multiple accounts. The host must supply a directory, credentials, and access controls for each member.

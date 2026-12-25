@@ -145,7 +145,7 @@ export async function runConformance(
 /**
  * Sign in at the target and return the session's access token. This is the
  * portable way to get operator auth: every standard PDS implements
- * `com.atproto.server.createSession`, where a static bearer like Cirrus's
+ * `com.atproto.server.createSession`, where a static bearer like Den's
  * AUTH_TOKEN is deployment-specific.
  */
 async function createSession(

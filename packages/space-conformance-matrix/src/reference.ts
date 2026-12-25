@@ -8,7 +8,7 @@
  * implementation, not a mock. Accounts are did:plc and the PDS is
  * multi-tenant, which is exactly why it is a good calibration target: the
  * suite must not smuggle in assumptions specific to a single-tenant did:web
- * host like Cirrus.
+ * host like Den.
  */
 
 import { TestNetworkNoAppView } from "@atproto/dev-env";

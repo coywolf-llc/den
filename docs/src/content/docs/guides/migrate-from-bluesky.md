@@ -1,15 +1,15 @@
 ---
 title: Migrate from Bluesky
-description: Move an existing Bluesky-hosted account to Cirrus, including the DID rotation and the firehose hand-off.
+description: Move an existing Bluesky-hosted account to Den, including the DID rotation and the firehose hand-off.
 ---
 
-This guide moves an existing account from `bsky.social` (or any other PDS) to a Cirrus deployment. The account keeps its DID, its followers, its posts, and its handle.
+This guide moves an existing account from `bsky.social` (or any other PDS) to a Den deployment. The account keeps its DID, its followers, its posts, and its handle.
 
 ## Before starting
 
 Make sure the following are in place:
 
-- A Cirrus deployment that has run `pds init` and been deployed to Cloudflare. See [Quick start](/start/quick-start/).
+- A Den deployment that has run `pds init` and been deployed to Cloudflare. See [Quick start](/start/quick-start/).
 - Access to the email address registered with the Bluesky account.
 - The current Bluesky handle and password.
 - A backup of the new signing key generated during `pds init`.
@@ -20,17 +20,17 @@ The source account stays usable throughout the migration. The migration can be p
 
 The migration performs, in order:
 
-1. Creates an inactive account on the target Cirrus PDS.
+1. Creates an inactive account on the target Den PDS.
 2. Exports the repository and all blobs from the source PDS.
 3. Imports them into the target PDS.
 4. Submits a PLC operation to point the DID document at the new PDS and signing key.
 5. Activates the account on the target PDS and deactivates it on the source.
 
-Once step 4 lands, the network's view of the account points at Cirrus.
+Once step 4 lands, the network's view of the account points at Den.
 
 ## Run the migration
 
-From the Cirrus project directory:
+From the Den project directory:
 
 ```bash
 pnpm pds migrate
@@ -62,11 +62,11 @@ This:
 
 The wizard shows the email token prompt and waits for the code. The email arrives at the address registered with the Bluesky account.
 
-Once the PLC operation lands, the DID document points at the Cirrus PDS and the new signing key. The network resolves the account to the new PDS within seconds.
+Once the PLC operation lands, the DID document points at the Den PDS and the new signing key. The network resolves the account to the new PDS within seconds.
 
 ## Activate and verify
 
-Activate the account on Cirrus:
+Activate the account on Den:
 
 ```bash
 pnpm pds activate
@@ -75,7 +75,7 @@ pnpm pds activate
 Then run `pds status` to confirm:
 
 - Handle resolves to the DID.
-- DID document points at the Cirrus hostname.
+- DID document points at the Den hostname.
 - Repository is initialised with the expected revision.
 - Blob count matches the source.
 
@@ -99,6 +99,6 @@ This is optional in most cases (relays pick up the PLC change naturally) but acc
 
 **The PLC operation fails.** The email token is single-use; if it expires, request a new one and re-run `pds identity`.
 
-**The account is unreachable after the rotation.** Check that the Cirrus deployment is live (`curl https://pds.example.com/xrpc/com.atproto.server.describeServer`). Check the DID document at `https://plc.directory/<did>`. If the DID document points at Cirrus but the PDS is unreachable, fix the PDS. If the DID document still points at Bluesky, the PLC operation did not land — re-run `pds identity`.
+**The account is unreachable after the rotation.** Check that the Den deployment is live (`curl https://pds.example.com/xrpc/com.atproto.server.describeServer`). Check the DID document at `https://plc.directory/<did>`. If the DID document points at Den but the PDS is unreachable, fix the PDS. If the DID document still points at Bluesky, the PLC operation did not land — re-run `pds identity`.
 
 For all other failures, see [Troubleshoot common errors](/guides/troubleshoot/).

@@ -1,4 +1,4 @@
-import { generateRandomToken } from "@getcirrus/oauth-provider";
+import { generateRandomToken } from "@coywolf/den-oauth-provider";
 import { base64url } from "jose";
 import { bindMember, getAccountDO, type MemberEnv } from "./account-routing";
 

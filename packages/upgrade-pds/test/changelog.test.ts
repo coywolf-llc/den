@@ -10,13 +10,13 @@ import {
 } from "../src/changelog.js";
 import { requestUrl } from "./helpers.js";
 
-const CHANGELOG = `# @getcirrus/pds
+const CHANGELOG = `# @coywolf/den
 
 ## 0.19.0
 
 ### Minor Changes
 
-- [#219](https://github.com/ascorbic/cirrus/pull/219) [\`5762e22\`](https://github.com/ascorbic/cirrus/commit/5762e22a) Thanks [@ascorbic](https://github.com/ascorbic)! - Add spaces.
+- [#219](https://github.com/coywolf-llc/den/pull/219) [\`5762e22\`](https://github.com/coywolf-llc/den/commit/5762e22a) Thanks [@ascorbic](https://github.com/ascorbic)! - Add spaces.
 
   Add these bindings:
 
@@ -25,8 +25,8 @@ const CHANGELOG = `# @getcirrus/pds
 
 ### Patch Changes
 
-- Updated dependencies [[\`5762e22\`](https://github.com/ascorbic/cirrus/commit/5762e22a)]:
-  - @getcirrus/oauth-provider@0.6.0
+- Updated dependencies [[\`5762e22\`](https://github.com/coywolf-llc/den/commit/5762e22a)]:
+  - @coywolf/den-oauth-provider@0.6.0
 
 ## 0.19.0-next.1
 
@@ -38,7 +38,7 @@ const CHANGELOG = `# @getcirrus/pds
 
 ### Minor Changes
 
-- [\`c560f2e\`](https://github.com/ascorbic/cirrus/commit/c560f2e6) Thanks [@ascorbic](https://github.com/ascorbic)! - Proxy reports.
+- [\`c560f2e\`](https://github.com/coywolf-llc/den/commit/c560f2e6) Thanks [@ascorbic](https://github.com/ascorbic)! - Proxy reports.
 
 ### Patch Changes
 
@@ -52,8 +52,8 @@ const CHANGELOG = `# @getcirrus/pds
 `;
 
 const repository = {
-	owner: "ascorbic",
-	repo: "cirrus",
+	owner: "coywolf-llc",
+	repo: "den",
 	directory: "packages/pds",
 };
 
@@ -65,7 +65,7 @@ describe("parseChangelog", () => {
 			version: "0.19.0",
 			category: "minor",
 			body: "Add spaces.\n\n  Add these bindings:\n\n  - `SPACES`\n  - `SPACES_INDEX`",
-			source: "[#219](https://github.com/ascorbic/cirrus/pull/219)",
+			source: "[#219](https://github.com/coywolf-llc/den/pull/219)",
 		});
 	});
 
@@ -83,7 +83,7 @@ describe("parseChangelog", () => {
 		);
 
 		expect(proxy?.source).toBe(
-			"[`c560f2e`](https://github.com/ascorbic/cirrus/commit/c560f2e6)",
+			"[`c560f2e`](https://github.com/coywolf-llc/den/commit/c560f2e6)",
 		);
 	});
 });
@@ -91,12 +91,12 @@ describe("parseChangelog", () => {
 describe("parseChangelog without an author", () => {
 	it("strips the links when Changesets could not credit anyone", () => {
 		const [entry] = parseChangelog(
-			"## 1.0.0\n\n### Patch Changes\n\n- [#7](https://github.com/ascorbic/cirrus/pull/7) [`abc1234`](https://github.com/ascorbic/cirrus/commit/abc1234) - Fix it.\n",
+			"## 1.0.0\n\n### Patch Changes\n\n- [#7](https://github.com/coywolf-llc/den/pull/7) [`abc1234`](https://github.com/coywolf-llc/den/commit/abc1234) - Fix it.\n",
 		);
 
 		expect(entry).toMatchObject({
 			body: "Fix it.",
-			source: "[#7](https://github.com/ascorbic/cirrus/pull/7)",
+			source: "[#7](https://github.com/coywolf-llc/den/pull/7)",
 		});
 	});
 });
@@ -128,7 +128,7 @@ describe("entriesBetween", () => {
 		).toEqual(["0.18.0", "0.18.0", "0.17.1"]);
 	});
 
-	it("reads the published @getcirrus/pds changelog", async () => {
+	it("reads the historical CIRRUS changelog", async () => {
 		const published = await readFile(
 			new URL("../../pds/CHANGELOG.md", import.meta.url),
 			"utf8",
@@ -174,24 +174,24 @@ describe("fetchChangelogRange", () => {
 
 		const entries = await fetchChangelogRange(
 			repository,
-			"@getcirrus/pds",
+			"@coywolf/den",
 			"0.18.0",
 			"0.19.0",
 			fetcher,
 		);
 
 		expect(requested).toEqual([
-			"https://raw.githubusercontent.com/ascorbic/cirrus/refs/tags/%40getcirrus%2Fpds%400.19.0/packages/pds/CHANGELOG.md",
+			"https://raw.githubusercontent.com/coywolf-llc/den/refs/tags/%40coywolf%2Fden%400.19.0/packages/pds/CHANGELOG.md",
 		]);
 		expect(entries).toEqual([
 			{
 				body: expect.stringContaining("Add spaces."),
 				occurrences: [
 					{
-						packageName: "@getcirrus/pds",
+						packageName: "@coywolf/den",
 						version: "0.19.0",
 						category: "minor",
-						source: "[#219](https://github.com/ascorbic/cirrus/pull/219)",
+						source: "[#219](https://github.com/coywolf-llc/den/pull/219)",
 					},
 				],
 			},
@@ -202,13 +202,13 @@ describe("fetchChangelogRange", () => {
 		await expect(
 			fetchChangelogRange(
 				repository,
-				"@getcirrus/pds",
+				"@coywolf/den",
 				"0.18.0",
 				"0.19.0",
 				async () => new Response("", { status: 404, statusText: "Not Found" }),
 			),
 		).rejects.toThrow(
-			"GitHub could not fetch ascorbic/cirrus/packages/pds/CHANGELOG.md at @getcirrus/pds@0.19.0 (404 Not Found).",
+			"GitHub could not fetch coywolf-llc/den/packages/pds/CHANGELOG.md at @coywolf/den@0.19.0 (404 Not Found).",
 		);
 	});
 });
@@ -223,19 +223,19 @@ describe("deduplicateChangelog", () => {
 
 		expect(
 			deduplicateChangelog([
-				{ body: "Shared change.", occurrence: occurrence("@getcirrus/pds") },
-				{ body: "Other change.", occurrence: occurrence("@getcirrus/pds") },
-				{ body: "Shared change.", occurrence: occurrence("@getcirrus/spaces") },
+				{ body: "Shared change.", occurrence: occurrence("@coywolf/den") },
+				{ body: "Other change.", occurrence: occurrence("@coywolf/den") },
+				{ body: "Shared change.", occurrence: occurrence("@coywolf/den-spaces") },
 			]),
 		).toEqual([
 			{
 				body: "Shared change.",
 				occurrences: [
-					occurrence("@getcirrus/pds"),
-					occurrence("@getcirrus/spaces"),
+					occurrence("@coywolf/den"),
+					occurrence("@coywolf/den-spaces"),
 				],
 			},
-			{ body: "Other change.", occurrences: [occurrence("@getcirrus/pds")] },
+			{ body: "Other change.", occurrences: [occurrence("@coywolf/den")] },
 		]);
 	});
 });

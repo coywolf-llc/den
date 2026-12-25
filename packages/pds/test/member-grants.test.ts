@@ -4,7 +4,7 @@ import {
 	generateAuthCode,
 	generateRandomToken,
 	type OAuthStorage,
-} from "@getcirrus/oauth-provider";
+} from "@coywolf/den-oauth-provider";
 import {
 	SignJWT,
 	base64url,

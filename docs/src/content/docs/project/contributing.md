@@ -1,20 +1,20 @@
 ---
 title: Contributing
-description: How to set up the Cirrus repository for development, run the tests, and propose changes.
+description: How to set up the Den repository for development, run the tests, and propose changes.
 ---
 
-Cirrus is open source. Contributions are welcome.
+Den is open source. Contributions are welcome.
 
 ## Repository layout
 
 The repository is a pnpm workspace:
 
 ```
-cirrus/
+den/
 ├── packages/
-│   ├── pds/                  @getcirrus/pds — the main PDS library
-│   ├── oauth-provider/       @getcirrus/oauth-provider — OAuth 2.1 server
-│   └── create-pds/           create-pds — scaffolding CLI
+│   ├── pds/                  @coywolf/den — the main PDS library
+│   ├── oauth-provider/       @coywolf/den-oauth-provider — OAuth 2.1 server
+│   └── create-pds/           create-den — scaffolding CLI
 ├── demos/
 │   └── pds/                  Demo deployment used in development
 ├── docs/                     This documentation site (Starlight)
@@ -28,12 +28,12 @@ Each package builds with `tsdown` (ESM + .d.ts output). Tests use `vitest`.
 Clone and install:
 
 ```bash
-git clone https://github.com/ascorbic/cirrus.git
-cd cirrus
+git clone https://github.com/coywolf-llc/den.git
+cd den
 pnpm install
 ```
 
-The workspace install pulls dependencies for every package. Node 20 or later is required.
+The workspace install pulls dependencies for every package. Use Node.js 26 with the pnpm version in `package.json`.
 
 ## Build
 
@@ -76,7 +76,7 @@ cd packages/pds
 pnpm test:cli
 ```
 
-Run end-to-end tests (which spin up a real Cirrus PDS against a real Cloudflare account; gated):
+Run end-to-end tests (which spin up a real Den PDS against a real Cloudflare account; gated):
 
 ```bash
 cd packages/pds

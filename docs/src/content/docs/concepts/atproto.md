@@ -13,7 +13,7 @@ A **DID** (Decentralized Identifier) is the permanent, machine-readable identity
 
 Resolving a handle returns a DID. Resolving a DID returns a **DID document** that lists the account's signing key and the URL of its PDS.
 
-Cirrus supports two DID methods:
+Den supports two DID methods:
 
 - **`did:web`** — the DID document is served at `https://<domain>/.well-known/did.json`. The domain owner controls the DID. Losing the domain means losing the identity.
 - **`did:plc`** — the DID document is stored in the PLC directory, a public log. Recovery keys can rotate the active signing key without losing the identity. This is the default for accounts on Bluesky.
@@ -38,7 +38,7 @@ Records are addressed by an **AT URI**: `at://did:plc:abc.../app.bsky.feed.post/
 
 Records reference **blobs** by CID. A blob is binary content (image, video) that lives outside the repository. The repository contains a `blob` reference; the bytes live in object storage.
 
-Cirrus stores blobs in a Cloudflare R2 bucket. The PDS serves them via `com.atproto.sync.getBlob`.
+Den stores blobs in a Cloudflare R2 bucket. The PDS serves them via `com.atproto.sync.getBlob`.
 
 ## The PDS, relays, and AppViews
 
@@ -48,13 +48,13 @@ The AT Protocol splits responsibilities across three roles:
 - A **relay** subscribes to the firehose of many PDSes and aggregates the events into a single stream. Anyone wanting "all the activity on the network" reads from a relay.
 - An **AppView** consumes the relay stream, indexes everything, and serves application-level reads. The Bluesky app reads timelines, profiles, and notifications from `api.bsky.app`, which is an AppView.
 
-Cirrus is the PDS. It does not host an AppView. Cirrus proxies unknown XRPC reads to the Bluesky AppView automatically, so the account appears in the Bluesky app exactly like an account hosted on `bsky.social`.
+Den is the PDS. It does not host an AppView. Den proxies unknown XRPC reads to the Bluesky AppView automatically, so the account appears in the Bluesky app exactly like an account hosted on `bsky.social`.
 
 ## The firehose
 
 When a record changes, the PDS sequences a commit event and broadcasts it over `com.atproto.sync.subscribeRepos`. Relays subscribe to this WebSocket to mirror the repository state.
 
-Cirrus implements the firehose. See [The firehose](/concepts/firehose/) for the event shape.
+Den implements the firehose. See [The firehose](/concepts/firehose/) for the event shape.
 
 ## Federation, in practice
 

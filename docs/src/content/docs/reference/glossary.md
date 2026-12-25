@@ -1,11 +1,11 @@
 ---
 title: Glossary
-description: The AT Protocol and Cloudflare terms most relevant to running Cirrus.
+description: The AT Protocol and Cloudflare terms most relevant to running Den.
 ---
 
 ## AppView
 
-A service that consumes the firehose, indexes records, and serves application-level reads. The Bluesky AppView (`api.bsky.app`) is the one most Cirrus deployments rely on for timeline, profile, and notification queries. Cirrus proxies to the AppView automatically.
+A service that consumes the firehose, indexes records, and serves application-level reads. The Bluesky AppView (`api.bsky.app`) is the one most Den deployments rely on for timeline, profile, and notification queries. Den proxies to the AppView automatically.
 
 ## AT URI
 
@@ -13,7 +13,7 @@ The identifier for a record. Format: `at://<did>/<collection>/<rkey>`. Example: 
 
 ## Blob
 
-Binary content (image, video) referenced from a record but stored separately. Cirrus stores blobs in R2. Identified by CID.
+Binary content (image, video) referenced from a record but stored separately. Den stores blobs in R2. Identified by CID.
 
 ## CAR file
 
@@ -33,7 +33,7 @@ Deterministic CBOR encoding used by the AT Protocol for all binary-encoded data:
 
 ## DID
 
-Decentralized Identifier. A permanent identifier for an account. Cirrus supports `did:plc` (logged in the PLC directory) and `did:web` (served from a domain). See [Identity and your signing key](/concepts/identity/).
+Decentralized Identifier. A permanent identifier for an account. Den supports `did:plc` (logged in the PLC directory) and `did:web` (served from a domain). See [Identity and your signing key](/concepts/identity/).
 
 ## DID document
 
@@ -41,11 +41,11 @@ A JSON document describing a DID: the account's signing key, its PDS endpoint, a
 
 ## DPoP
 
-Demonstrating Proof of Possession. A scheme for binding OAuth tokens to a client-held key pair so that a stolen token is not usable on its own. Cirrus requires DPoP for all OAuth-authenticated requests.
+Demonstrating Proof of Possession. A scheme for binding OAuth tokens to a client-held key pair so that a stolen token is not usable on its own. Den requires DPoP for all OAuth-authenticated requests.
 
 ## Durable Object
 
-A Cloudflare Workers primitive: a single-instance addressable object with strong consistency. Cirrus uses one Durable Object per account to hold the repository SQLite database.
+A Cloudflare Workers primitive: a single-instance addressable object with strong consistency. Den uses one Durable Object per account to hold the repository SQLite database.
 
 ## Firehose
 
@@ -57,7 +57,7 @@ The human-readable name for an account, in DNS-style syntax (`alice.example.com`
 
 ## Lexicon
 
-A schema definition for a record collection. Defines the shape of records in `app.bsky.feed.post`, `app.bsky.graph.follow`, etc. Cirrus validates records against the loaded lexicons.
+A schema definition for a record collection. Defines the shape of records in `app.bsky.feed.post`, `app.bsky.graph.follow`, etc. Den validates records against the loaded lexicons.
 
 ## Merkle search tree (MST)
 
@@ -65,7 +65,7 @@ The data structure underlying the repository. A signed tree of records that allo
 
 ## PDS
 
-Personal Data Server. The server that holds an account's repository and emits its firehose. Cirrus is one implementation; `bsky.social` is another.
+Personal Data Server. The server that holds an account's repository and emits its firehose. Den is one implementation; `bsky.social` is another.
 
 ## PLC
 
@@ -73,7 +73,7 @@ The directory that stores `did:plc` documents. A public, append-only log operate
 
 ## R2
 
-Cloudflare's object storage. Cirrus uses an R2 bucket for blob storage.
+Cloudflare's object storage. Den uses an R2 bucket for blob storage.
 
 ## Record
 
@@ -89,11 +89,11 @@ The append-only, cryptographically signed store of an account's data. Holds reco
 
 ## RPC (Durable Object RPC)
 
-The mechanism by which the Worker calls methods on the Durable Object. Available since compatibility date `2024-04-03`. Cirrus uses RPC instead of fetch handlers for cleaner type-safe interfaces.
+The mechanism by which the Worker calls methods on the Durable Object. Available since compatibility date `2024-04-03`. Den uses RPC instead of fetch handlers for cleaner type-safe interfaces.
 
 ## Service JWT
 
-A short-lived JWT (5 minutes) signed by the account's signing key, used to assert the account's identity to other AT Protocol services. Cirrus uses service JWTs to authenticate proxy calls to the AppView.
+A short-lived JWT (5 minutes) signed by the account's signing key, used to assert the account's identity to other AT Protocol services. Den uses service JWTs to authenticate proxy calls to the AppView.
 
 ## Signing key
 
@@ -105,8 +105,8 @@ Time-sorted Identifier. The default rkey format: a base32-encoded timestamp with
 
 ## Worker
 
-A Cloudflare Workers script. Stateless, runs at the edge. The Cirrus Worker handles routing, auth, and proxying; it delegates stateful work to the Durable Object.
+A Cloudflare Workers script. Stateless, runs at the edge. The Den Worker handles routing, auth, and proxying; it delegates stateful work to the Durable Object.
 
 ## XRPC
 
-The HTTP-based RPC protocol used by the AT Protocol. Methods are identified by NSID (`com.atproto.repo.createRecord`). Cirrus implements a subset directly and proxies the rest.
+The HTTP-based RPC protocol used by the AT Protocol. Methods are identified by NSID (`com.atproto.repo.createRecord`). Den implements a subset directly and proxies the rest.

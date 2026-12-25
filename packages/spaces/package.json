@@ -1,5 +1,5 @@
 {
-	"name": "@getcirrus/spaces",
+	"name": "@coywolf/den-spaces",
 	"version": "0.3.0",
 	"description": "Atproto spaces engine (beta) for Cloudflare Workers – permissioned repos, space hosting and credentials",
 	"type": "module",
@@ -34,7 +34,7 @@
 		"@atproto/syntax": "^0.8.0",
 		"@cloudflare/vitest-plugin": "^1.8.5",
 		"@cloudflare/workers-types": "^4.20260524.1",
-		"@getcirrus/space-conformance": "workspace:*",
+		"@coywolf/den-space-conformance": "workspace:*",
 		"publint": "^0.3.16",
 		"tsdown": "^0.18.3",
 		"typescript": "^5.9.3",
@@ -43,10 +43,10 @@
 	},
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/ascorbic/cirrus.git",
+		"url": "git+https://github.com/coywolf-llc/den.git",
 		"directory": "packages/spaces"
 	},
-	"homepage": "https://github.com/ascorbic/cirrus",
+	"homepage": "https://github.com/coywolf-llc/den",
 	"keywords": [
 		"atproto",
 		"spaces",

@@ -3,7 +3,7 @@ import {
 	ScopeMissingError,
 	type ScopePermissionsTransition,
 	permissionsFor,
-} from "@getcirrus/oauth-provider";
+} from "@coywolf/den-oauth-provider";
 import { verifyServiceJwt } from "../service-auth";
 import { verifyAccessToken, TokenExpiredError } from "../session";
 import { getProvider } from "../oauth";

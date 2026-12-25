@@ -1,7 +1,9 @@
 ---
 title: Quick start
-description: Scaffold a Cirrus project, run the setup wizard, and deploy a working PDS to Cloudflare.
+description: Scaffold a Den project, run the setup wizard, and deploy a working PDS to Cloudflare.
 ---
+
+> **Before the first npm release** — Use the [source build](https://github.com/coywolf-llc/den#build-and-test-locally). The registry commands below require published Den packages.
 
 This page takes a fresh machine to a deployed PDS in around fifteen minutes, assuming the [prerequisites](/start/prerequisites/) are in place.
 
@@ -11,10 +13,10 @@ The [Atmosphere Conference talk](/#watch-the-walkthrough) on the home page cover
 
 ## Scaffold and set up
 
-Run the `create-pds` scaffolder:
+Run the `create-den` scaffolder:
 
 ```bash
-npm create pds@latest
+npx @coywolf/create-den@latest
 ```
 
 This single command does the whole setup end to end:
@@ -42,10 +44,10 @@ If you are creating a new `did:web` account, the wizard prints the signing key o
 For a non-interactive scaffold (defaults for everything), use the `--yes` flag:
 
 ```bash
-npm create pds@latest -- --yes --pm pnpm
+npx @coywolf/create-den@latest --yes --pm pnpm
 ```
 
-See the [create-pds CLI reference](/reference/create-pds-cli/) for every flag.
+See the [create-den CLI reference](/reference/create-pds-cli/) for every flag.
 
 :::note[Already scaffolded without running the wizard?]
 If the scaffolder was run with `--skip-init` (or the wizard was skipped for any other reason), run the wizard manually from inside the project directory:
@@ -54,7 +56,7 @@ If the scaffolder was run with `--skip-init` (or the wizard was skipped for any 
 pnpm pds init
 ```
 
-A fresh `npm create pds` run does this automatically — `pds init` does not need to be run again.
+A fresh `npx @coywolf/create-den@latest` run does this automatically — `pds init` does not need to be run again.
 :::
 
 ## Deploy

@@ -62,7 +62,7 @@ importers:
       '@atcute/oauth-browser-client':
         specifier: ^4.0.0
         version: 4.0.0(@atcute/identity-resolver@2.0.0(@atcute/identity@2.0.0(@atcute/lexicons@2.0.0)(typescript@6.0.3))(@atcute/lexicons@2.0.0)(typescript@6.0.3))(@atcute/lexicons@2.0.0)(typescript@6.0.3)
-      '@getcirrus/space-conformance':
+      '@coywolf/den-space-conformance':
         specifier: workspace:*
         version: link:../../packages/space-conformance
       '@ipld/car':
@@ -99,7 +99,7 @@ importers:
 
   demos/pds:
     dependencies:
-      '@getcirrus/pds':
+      '@coywolf/den':
         specifier: workspace:*
         version: link:../../packages/pds
     devDependencies:
@@ -258,10 +258,10 @@ importers:
       '@clack/prompts':
         specifier: ^0.11.0
         version: 0.11.0
-      '@getcirrus/oauth-provider':
+      '@coywolf/den-oauth-provider':
         specifier: workspace:*
         version: link:../oauth-provider
-      '@getcirrus/spaces':
+      '@coywolf/den-spaces':
         specifier: workspace:*
         version: link:../spaces
       '@simplewebauthn/server':
@@ -304,7 +304,7 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^4.20260524.1
         version: 4.20260524.1
-      '@getcirrus/space-conformance':
+      '@coywolf/den-space-conformance':
         specifier: workspace:*
         version: link:../space-conformance
       '@ipld/car':
@@ -377,7 +377,7 @@ importers:
       '@atproto/dev-env':
         specifier: ^0.7.29
         version: 0.7.29(@opentelemetry/api@1.10.0)(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
-      '@getcirrus/space-conformance':
+      '@coywolf/den-space-conformance':
         specifier: workspace:*
         version: link:../space-conformance
       typescript:
@@ -435,7 +435,7 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^4.20260524.1
         version: 4.20260524.1
-      '@getcirrus/space-conformance':
+      '@coywolf/den-space-conformance':
         specifier: workspace:*
         version: link:../space-conformance
       publint:

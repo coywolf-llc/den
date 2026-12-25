@@ -2,7 +2,7 @@ import type { UpgradePlan } from "./types.js";
 
 function applyCommand(plan: UpgradePlan): string {
 	return [
-		"npx upgrade-pds@latest",
+		"npx @coywolf/upgrade-den@latest",
 		...(plan.tag === "latest" ? [] : [`--to ${plan.tag}`]),
 		...(plan.from && plan.fromSource === "option"
 			? [`--from ${plan.from}`]
@@ -15,12 +15,12 @@ function applyCommand(plan: UpgradePlan): string {
 export function agentUsage(plan: UpgradePlan): string {
 	const writes =
 		plan.dependencies.length > 0
-			? `It updates the Cirrus packages in package.json, runs \`${plan.commands.install}\`, and writes the work order to ${plan.guidePath}.`
+			? `It updates the Den packages in package.json, runs \`${plan.commands.install}\`, and writes the work order to ${plan.guidePath}.`
 			: `It writes the work order to ${plan.guidePath} and changes no package.`;
 	const from = plan.from
 		? ""
 		: `
-If the project's Cirrus packages were already updated, or it installs @getcirrus/pds from a local path, add --from <version> with the @getcirrus/pds version the project was on before. The work order then covers every release after that version.
+If the project's Den packages were already updated, or it installs @coywolf/den from a local path, add --from <version> with the @coywolf/den version the project was on before. The work order then covers every release after that version.
 `;
 	return `Nothing was changed. This command looks like it is being run by a coding agent, so it did not prompt.
 

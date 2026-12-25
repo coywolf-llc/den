@@ -1,22 +1,16 @@
 ---
-title: create-pds CLI
-description: Flags and behaviour of the create-pds scaffolder.
+title: create-den CLI
+description: Flags and behaviour of the create-den scaffolder.
 ---
 
-`create-pds` scaffolds a new Cirrus PDS project. It is published as the `create-pds` npm package and invoked via the standard `npm create` (or equivalent for other package managers).
+> **Before the first npm release** — Use the [source build](https://github.com/coywolf-llc/den#build-and-test-locally). The registry commands below require published Den packages.
+
+`create-den` scaffolds a new Den PDS project. Its npm package is `@coywolf/create-den`.
 
 ## Invoke
 
 ```bash
-npm create pds@latest [project-directory] [flags]
-```
-
-Or with pnpm / yarn / bun:
-
-```bash
-pnpm create pds@latest
-yarn create pds
-bun create pds
+npx @coywolf/create-den@latest [project-directory] [flags]
 ```
 
 The optional `project-directory` argument sets the folder name. If omitted, the scaffolder prompts.
@@ -35,7 +29,7 @@ The generated project includes:
 - `wrangler.jsonc` with the Durable Object binding, R2 bucket, and Vars pre-configured.
 - `.env.example` template for secrets.
 - `vite.config.ts` for local dev.
-- `src/index.ts` that re-exports the `@getcirrus/pds` Worker.
+- `src/index.ts` that re-exports the `@coywolf/den` Worker.
 - A starter `README.md`.
 
 ## Flags
@@ -51,11 +45,11 @@ The generated project includes:
 Example for a fully unattended scaffold:
 
 ```bash
-npm create pds@latest my-pds -- --yes --pm pnpm --skip-init
+npx @coywolf/create-den@latest my-pds --yes --pm pnpm --skip-init
 ```
 
 `--skip-init` is useful in scripted setups that handle the wizard separately.
 
 ## After scaffolding
 
-The generated project is a regular Cloudflare Workers project that depends on `@getcirrus/pds`. All ongoing operations use the `pds` CLI from inside the generated project — see [pds CLI](/reference/pds-cli/).
+The generated project is a regular Cloudflare Workers project that depends on `@coywolf/den`. All ongoing operations use the `pds` CLI from inside the generated project — see [pds CLI](/reference/pds-cli/).

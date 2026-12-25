@@ -1,9 +1,9 @@
 ---
 title: Set up passkey login
-description: Register a passkey for passwordless sign-in through the Cirrus OAuth flow.
+description: Register a passkey for passwordless sign-in through the Den OAuth flow.
 ---
 
-A passkey replaces a typed password with a device-held credential. This might be a biometric ID on a phone or computer, a password manager or physical pass key. Cirrus supports passkeys on its OAuth 2.1 authorisation page: any OAuth flow can sign in with a registered passkey instead of the account password.
+A passkey replaces a typed password with a device-held credential. This might be a biometric ID on a phone or computer, a password manager or physical pass key. Den supports passkeys on its OAuth 2.1 authorisation page: any OAuth flow can sign in with a registered passkey instead of the account password.
 
 ## What a passkey gives
 
@@ -15,7 +15,7 @@ Passkeys do not replace the account password for the Bluesky app's `createSessio
 
 ## Register a passkey
 
-From the Cirrus project directory:
+From the Den project directory:
 
 ```bash
 pnpm pds passkey add
@@ -35,7 +35,7 @@ Name the passkey when prompted, so it can be identified later in `list`.
 The passkey is used during OAuth authorisation:
 
 1. A third-party client redirects to `https://pds.example.com/oauth/authorize?...`.
-2. The Cirrus authorisation page offers **Sign in with passkey**.
+2. The Den authorisation page offers **Sign in with passkey**.
 3. The browser prompts for the device's authenticator.
 4. On success, the OAuth flow completes and returns the access and refresh tokens to the client.
 

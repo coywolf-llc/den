@@ -3,7 +3,7 @@
  * reference PDS and pin, exactly, how the reference behaves on every check.
  *
  * Why this exists. A conformance suite that only ever runs against its own
- * author's implementation proves nothing — it can encode Cirrus's habits as
+ * author's implementation proves nothing — it can encode Den's habits as
  * if they were the protocol. Running the same checks against the reference
  * PDS (the implementation every space must interoperate with) is the control:
  *
@@ -26,8 +26,8 @@ import {
 	filterCatalog,
 	runChecks,
 	type RunReport,
-} from "@getcirrus/space-conformance";
-import { fullCatalog } from "@getcirrus/space-conformance/full";
+} from "@coywolf/den-space-conformance";
+import { fullCatalog } from "@coywolf/den-space-conformance/full";
 import { checkRepository } from "../../../test/repository-contract";
 import { startReferencePds, type ReferencePds } from "../src/reference.js";
 import { startHarnessServices, type HarnessServices } from "../src/harness.js";
