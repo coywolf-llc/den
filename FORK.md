@@ -35,6 +35,7 @@ Den is a fork of [Cirrus](https://github.com/ascorbic/cirrus), a personal data s
 | Per-request service signing | [Service authorization](packages/pds/src/service-auth.ts) | [Local comparison](plans/in-progress/den-maintenance.md#request-scoped-service-signing--2026-12-21-utc) |
 | Account-owned permission refresh | [OAuth storage](packages/pds/src/oauth-storage.ts) | [Local comparison](plans/in-progress/den-maintenance.md#account-owned-permission-refresh--2026-12-21-utc) |
 | Member routing | [Account selection](packages/pds/src/account-routing.ts) | [Local comparison](plans/in-progress/den-maintenance.md#member-routing--2026-12-21-utc) |
+| Repository activation in listings | [Sync handlers](packages/pds/src/xrpc/sync.ts) | [Two-member test](plans/in-progress/den-maintenance.md#repository-activation-in-sync-listings) |
 | Scheduled member reads | [Private scheduler](packages/pds/src/member-poll.ts) | [Local comparison](plans/in-progress/den-maintenance.md#scheduled-member-reads--2026-12-23-utc) |
 | Member grant retirement | [Private registration and cleanup](packages/pds/src/member-grants.ts) | [Local comparison](plans/in-progress/den-maintenance.md#member-grant-retirement--2026-12-22-utc) |
 | Member stream shutdown | [Account object](packages/pds/src/account-do.ts) | [Local comparison](plans/in-progress/den-maintenance.md#member-stream-shutdown--2026-12-21-utc) |

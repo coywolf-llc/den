@@ -44,6 +44,12 @@ export async function getRepo(
 	);
 }
 
+// Keep one repository reference until both status reads complete.
+async function syncStatus(accountDO: DurableObjectStub<AccountDurableObject>) {
+	using repo = await accountDO.repo();
+	return await Promise.all([repo.getStatus(), repo.getActive()]);
+}
+
 export async function getRepoStatus(
 	c: Context<AppEnv>,
 	accountDO: DurableObjectStub<AccountDurableObject>,
@@ -78,10 +84,7 @@ export async function getRepoStatus(
 		);
 	}
 
-	const [data, active] = await Promise.all([
-		accountDO.repo().getStatus(),
-		accountDO.repo().getActive(),
-	]);
+	const [data, active] = await syncStatus(accountDO);
 
 	if (active) {
 		return c.json({
@@ -102,8 +105,7 @@ export async function listRepos(
 	c: Context<AppEnv>,
 	accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<Response> {
-	// Single-user PDS - just return our one repo
-	const data = await accountDO.repo().getStatus();
+	const [data, active] = await syncStatus(accountDO);
 
 	return c.json({
 		repos: [
@@ -111,7 +113,8 @@ export async function listRepos(
 				did: data.did,
 				head: data.head,
 				rev: data.rev,
-				active: true,
+				active,
+				...(!active && { status: "deactivated" }),
 			},
 		],
 	});
@@ -151,10 +154,7 @@ export async function getLatestCommit(
 		);
 	}
 
-	const [data, active] = await Promise.all([
-		accountDO.repo().getStatus(),
-		accountDO.repo().getActive(),
-	]);
+	const [data, active] = await syncStatus(accountDO);
 
 	if (!active) {
 		return c.json(

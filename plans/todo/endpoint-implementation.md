@@ -43,9 +43,9 @@ This document tracks the implementation status of all AT Protocol XRPC endpoints
 | `getLatestCommit` | ✅ Complete | Current CID and revision               |
 | `getRecord`      | ✅ Complete | Inclusion or absence proof as a CAR    |
 | `getRepo`        | ✅ Complete | CAR file export                        |
-| `getRepoStatus`  | ✅ Complete | Active status, rev, head               |
+| `getRepoStatus`  | ✅ Complete | Active and rev, or inactive status     |
 | `listBlobs`      | ✅ Complete | Paginated blob listing                 |
-| `listRepos`      | ✅ Complete | Returns single repo (single-user)      |
+| `listRepos`      | ✅ Complete | One repo with current activation state |
 | `subscribeRepos` | ✅ Complete | WebSocket firehose with CBOR frames    |
 
 ### com.atproto.server (9/26 - 35%)
