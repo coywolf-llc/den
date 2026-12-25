@@ -1,6 +1,6 @@
 {
 	"name": "@coywolf/create-den",
-	"version": "0.1.2",
+	"version": "0.1.0",
 	"description": "Create a new Den AT Protocol PDS on Cloudflare Workers",
 	"type": "module",
 	"bin": {
@@ -36,5 +36,10 @@
 		"cloudflare-workers"
 	],
 	"author": "Matt Kane",
-	"license": "MIT"
+	"license": "MIT",
+	"contributors": [
+		"Coywolf LLC",
+		"Den contributors",
+		"Cirrus contributors"
+	]
 }

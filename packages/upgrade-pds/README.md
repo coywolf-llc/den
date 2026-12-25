@@ -1,6 +1,6 @@
 # upgrade-den
 
-> **Before the first npm release** — Use the [source build](https://github.com/coywolf-llc/den#build-and-test-locally). The registry commands below require published Den packages.
+> **Den 0.1.0 is awaiting publication.** Build from [source](https://github.com/coywolf-llc/den#build-and-test-locally) and use test accounts. The npm commands below apply after publication.
 
 Upgrade a [Den](https://github.com/coywolf-llc/den) PDS project and write down the work that installing packages cannot do.
 
@@ -31,7 +31,7 @@ npx @coywolf/upgrade-den@latest --json      # print the plan as JSON without cha
 npx @coywolf/upgrade-den@latest --yes       # apply without the confirmation prompt
 npx @coywolf/upgrade-den@latest --to next   # install another npm dist-tag
 npx @coywolf/upgrade-den@latest --cwd ./pds # run against another directory
-npx @coywolf/upgrade-den@latest --from 0.18.0 # cover releases after an earlier version
+npx @coywolf/upgrade-den@latest --from 0.1.0 # cover releases after an earlier version
 ```
 
 `--to` takes a dist-tag, not a version.
@@ -62,7 +62,7 @@ Knowing the deployed version also lets the updater move a project off a local co
 If the deployed version cannot be read, or is not the right starting point, pass the version the project was on before:
 
 ```sh
-npx @coywolf/upgrade-den@latest --from 0.18.0
+npx @coywolf/upgrade-den@latest --from 0.1.0
 ```
 
 The work order then covers every release after that version. Packages already on the target release are left as they are, and anything still behind is updated as usual. `--from` takes an exact `@coywolf/den` version that is not newer than the installed one. Use the version from the project's last deploy; `git log -p package.json` shows earlier values.

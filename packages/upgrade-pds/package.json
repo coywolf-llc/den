@@ -42,5 +42,10 @@
 		"upgrade"
 	],
 	"author": "Matt Kane",
-	"license": "MIT"
+	"license": "MIT",
+	"contributors": [
+		"Coywolf LLC",
+		"Den contributors",
+		"Cirrus contributors"
+	]
 }

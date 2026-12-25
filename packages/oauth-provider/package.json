@@ -1,6 +1,6 @@
 {
 	"name": "@coywolf/den-oauth-provider",
-	"version": "0.8.0",
+	"version": "0.1.0",
 	"description": "OAuth 2.1 Provider with AT Protocol extensions for Cloudflare Workers",
 	"type": "module",
 	"main": "dist/index.js",
@@ -57,5 +57,10 @@
 		"cloudflare-workers"
 	],
 	"author": "Matt Kane",
-	"license": "MIT"
+	"license": "MIT",
+	"contributors": [
+		"Coywolf LLC",
+		"Den contributors",
+		"Cirrus contributors"
+	]
 }

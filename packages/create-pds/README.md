@@ -1,6 +1,6 @@
 # create-den
 
-> **Before the first npm release** — Use the [source build](https://github.com/coywolf-llc/den#build-and-test-locally). The registry commands below require published Den packages.
+> **Den 0.1.0 is awaiting publication.** Build from [source](https://github.com/coywolf-llc/den#build-and-test-locally) and use test accounts. The npm commands below apply after publication.
 
 Scaffold a new [AT Protocol](https://atproto.com) Personal Data Server (PDS) on Cloudflare Workers. Creates a Den PDS project.
 

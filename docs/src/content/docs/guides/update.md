@@ -3,7 +3,7 @@ title: Update a deployed PDS
 description: Upgrade a running Den deployment to a newer release of the PDS package.
 ---
 
-> **Before the first npm release** — Use the [source build](https://github.com/coywolf-llc/den#build-and-test-locally). The registry commands below require published Den packages.
+> **Den 0.1.0 is awaiting publication.** Build from [source](https://github.com/coywolf-llc/den#build-and-test-locally) and use test accounts. The npm commands below apply after publication.
 
 Den uses the npm package name `@coywolf/den`. Updating means installing a newer release, making any project changes that release requires, and redeploying. `upgrade-den` does the first part and writes down the second.
 
@@ -60,7 +60,7 @@ The work order is specific to one upgrade. The updater puts a `.gitignore` insid
 The updater asks your deployed PDS which version it is running, using `PDS_HOSTNAME` from `wrangler.jsonc`. If production is behind the version installed in the project, the work order starts from the deployed version, so it covers everything the next deploy changes. If the PDS can't be reached, the updater starts from the installed version. To choose the starting version yourself:
 
 ```bash
-npx @coywolf/upgrade-den@latest --from 0.18.0
+npx @coywolf/upgrade-den@latest --from 0.1.0
 ```
 
 It writes a work order for every release after that version, and updates any package that is still behind. If the project installs `@coywolf/den` from a local path or a workspace, `--from` also switches it to the npm release.
