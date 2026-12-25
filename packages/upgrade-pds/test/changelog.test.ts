@@ -130,7 +130,7 @@ describe("entriesBetween", () => {
 
 	it("reads the historical CIRRUS changelog", async () => {
 		const published = await readFile(
-			new URL("../../pds/CHANGELOG.md", import.meta.url),
+			new URL("../../pds/CHANGELOG.cirrus.md", import.meta.url),
 			"utf8",
 		);
 
@@ -148,10 +148,36 @@ describe("entriesBetween", () => {
 	});
 });
 
+describe("Den release history", () => {
+	it.each([
+		"pds",
+		"oauth-provider",
+		"spaces",
+		"space-conformance",
+		"create-pds",
+		"upgrade-pds",
+	])("starts %s at 0.1.0 without upstream releases", async (directory) => {
+		const root = new URL(`../../${directory}/`, import.meta.url);
+		const manifest = JSON.parse(
+			await readFile(new URL("package.json", root), "utf8"),
+		);
+		const history = await readFile(new URL("CHANGELOG.md", root), "utf8");
+		expect(history.startsWith(`# ${manifest.name}\n`)).toBe(true);
+		expect(history.match(/^## 0\.1\.0$/gm)).toHaveLength(1);
+		const initial = entriesBetween(history, undefined, "0.1.0");
+		expect(initial.length).toBeGreaterThan(0);
+		expect(initial.every((entry) => entry.version === "0.1.0")).toBe(true);
+		expect(parseChangelog(history)[0]?.version).toBe(manifest.version);
+	});
+});
+
 describe("entries shared between packages", () => {
 	it("keeps the spaces entry identical in the pds and oauth-provider changelogs so it is listed once", async () => {
 		const read = (name: string) =>
-			readFile(new URL(`../../${name}/CHANGELOG.md`, import.meta.url), "utf8");
+			readFile(
+				new URL(`../../${name}/CHANGELOG.cirrus.md`, import.meta.url),
+				"utf8",
+			);
 		const [pds] = entriesBetween(await read("pds"), "0.18.0", "0.19.0");
 		const [oauthProvider] = entriesBetween(
 			await read("oauth-provider"),
@@ -225,7 +251,10 @@ describe("deduplicateChangelog", () => {
 			deduplicateChangelog([
 				{ body: "Shared change.", occurrence: occurrence("@coywolf/den") },
 				{ body: "Other change.", occurrence: occurrence("@coywolf/den") },
-				{ body: "Shared change.", occurrence: occurrence("@coywolf/den-spaces") },
+				{
+					body: "Shared change.",
+					occurrence: occurrence("@coywolf/den-spaces"),
+				},
 			]),
 		).toEqual([
 			{

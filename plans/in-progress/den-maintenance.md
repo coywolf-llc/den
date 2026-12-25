@@ -145,3 +145,11 @@ The [missing service test](../../packages/pds/test/proxy.test.ts) must resolve a
 Build the PDS with `pnpm --filter '@coywolf/den...' build`. The older commands and hashes above describe historical revisions. Keep the upstream remote read-only and review upstream fixes separately. Retain protocol probe identifiers, license notices, original changelogs, and the `pds` operator command. Source directories retain their original names to simplify upstream comparisons.
 
 The standalone generator embeds the local server version during its build. The updater accepts only the Den packages in [its allowlist](../../packages/upgrade-pds/src/packages.ts). See [release preparation](../../RELEASING.md). Before changing a Dwelling pin, update its workspace imports, filters, lockfile and hashes together, then rerun integration checks.
+
+## First Den release preparation
+
+All six public packages start at `0.1.0`. Their `CHANGELOG.md` files contain Den entries only. The original `CHANGELOG.cirrus.md` files retain upstream attribution and version history. Keep new changesets pending for review before publication. A previous source version such as `0.20.2` is not an npm upgrade baseline for Den. Keep consumer pins unchanged until separately tested.
+
+[Release checklist](../../RELEASING.md) — Publication and tagging remain on hold until Dwelling passes all five feasibility gates and the owner approves publication.
+
+The preparation branch is 50 commits ahead of CIRRUS PDS 0.20.2 at `758b7bd8b8df0791cbfca164e264b5eed9822e53`. With Node 26.15.1 and pnpm 11.24.0 the PDS entry SHA-256 is `a2d67428ff1842f2a21819398c75184eaa3b1f7dbee8fe705c5445d1ec02db16` and the OAuth provider entry SHA-256 is `27b29878d7fd2fb77b474239636f4cb2486a753939a95bb8d472dceb908fa0ec`. All six offline npm dry runs reported 0.1.0. The packed generator produced an exact dependency on `@coywolf/den@0.1.0`. Rebuild and verify the final release revision after the hold.

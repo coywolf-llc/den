@@ -1,6 +1,6 @@
 {
 	"name": "@coywolf/den-space-conformance",
-	"version": "0.2.0",
+	"version": "0.1.0",
 	"description": "Black-box conformance suite for atproto spaces implementations (beta)",
 	"type": "module",
 	"main": "dist/index.js",
@@ -49,5 +49,10 @@
 		"@atproto/lex-data": "^0.1.11",
 		"@atproto/oauth-client-node": "^0.5.22",
 		"@atproto/space": "^0.1.0"
-	}
+	},
+	"contributors": [
+		"Coywolf LLC",
+		"Den contributors",
+		"Cirrus contributors"
+	]
 }

@@ -3,7 +3,7 @@ title: Quick start
 description: Scaffold a Den project, run the setup wizard, and deploy a working PDS to Cloudflare.
 ---
 
-> **Before the first npm release** — Use the [source build](https://github.com/coywolf-llc/den#build-and-test-locally). The registry commands below require published Den packages.
+> **Den 0.1.0 is awaiting publication.** Build from [source](https://github.com/coywolf-llc/den#build-and-test-locally) and use test accounts. The npm commands below apply after publication.
 
 This page takes a fresh machine to a deployed PDS in around fifteen minutes, assuming the [prerequisites](/start/prerequisites/) are in place.
 

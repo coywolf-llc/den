@@ -1,6 +1,6 @@
 {
 	"name": "@coywolf/den-spaces",
-	"version": "0.3.0",
+	"version": "0.1.0",
 	"description": "Atproto spaces engine (beta) for Cloudflare Workers – permissioned repos, space hosting and credentials",
 	"type": "module",
 	"main": "dist/index.js",
@@ -54,5 +54,10 @@
 		"cloudflare-workers"
 	],
 	"author": "Matt Kane",
-	"license": "MIT"
+	"license": "MIT",
+	"contributors": [
+		"Coywolf LLC",
+		"Den contributors",
+		"Cirrus contributors"
+	]
 }

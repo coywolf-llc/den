@@ -7,7 +7,7 @@ Den is [Coywolf’s](https://github.com/coywolf-llc) independent fork of [CIRRUS
 A personal data server (PDS) stores the records behind an account, including its profile, posts, and follows. When a member publishes a post, Den signs the repository update with that member’s key and makes the change available to the network. Other services can then index the post and show it in feeds.
 
 > [!NOTE]
-> Den is experimental. Dwelling builds from a specific Git commit. The `@coywolf` packages are currently built from source. [Build and test locally](#build-and-test-locally) using test accounts.
+> Den is experimental. Dwelling builds from a specific Git commit. The six `@coywolf` packages are prepared for version `0.1.0`. Publication is on hold until Dwelling’s feasibility gates are complete and the owner approves the release. [Build and test locally](#build-and-test-locally) using test accounts.
 
 ## What Den adds to CIRRUS
 
@@ -22,7 +22,7 @@ The fork also corrects conditional writes, local handle resolution, and sign-out
 
 ## Integrating Den
 
-The host application manages the member directory, provisions credentials, and decides when access ends. Den handles repository operations and synchronization. Cloudflare R2 stores media such as images and video.
+The host application manages the member directory, provisions credentials, and decides when access ends. Den handles repository operations and synchronization. Standalone mode uses Cloudflare R2 for media. Member mode currently excludes blobs and Spaces.
 
 Start with the [member routing example](packages/pds/test/fixtures/pds-worker/members.ts) and the [integration notes](plans/in-progress/den-maintenance.md). The example uses temporary test data. For member mode, use a separate Durable Object namespace and build the [PDS](packages/pds/) and [OAuth provider](packages/oauth-provider/) from the same revision.
 
@@ -36,6 +36,8 @@ Start with the [member routing example](packages/pds/test/fixtures/pds-worker/me
 | [`@coywolf/den-space-conformance`](packages/space-conformance/) | Spaces compatibility tests |
 | [`@coywolf/create-den`](packages/create-pds/) | Standalone project generator |
 | [`@coywolf/upgrade-den`](packages/upgrade-pds/) | Upgrade planning for Den projects |
+
+Den starts its own version history at `0.1.0`. Older source builds used the CIRRUS version numbers. If you use a pinned source build, keep that pin until you have tested the transition. The npm updater expects a published Den version.
 
 ## Build and test locally
 

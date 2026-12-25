@@ -1,11 +1,11 @@
 # Releasing Den under @coywolf
 
-Den is source-only during development. A merge does not publish a package or deploy a Worker. The first public release needs a separate owner decision. Publishing creates the package under the existing npm scope. No placeholder release is needed.
+**Publication hold for 0.1.0.** Wait for all five Dwelling feasibility gates and explicit owner approval before creating release tags or publishing any package. Local builds and dry runs can proceed. A merge does not publish a package or deploy a Worker. The first public release needs a separate owner decision. Publishing creates the package under the existing npm scope. No placeholder release is needed.
 
 ## Prepare the release
 
-1. Choose the release versions in a separate release PR. Review the pending changesets and changelogs. Keep the historical CIRRUS entries attributed to their authors. Bump `@coywolf/create-den` whenever its embedded PDS version changes. Keep the PDS and provider from the same tested revision.
-2. Update the pre-release notices in the README, package guides and documentation. Require green `test` and `e2e` checks on that PR.
+1. All six packages start at `0.1.0`. Use a separate release PR for future versions. Review the pending changesets and changelogs. Keep the historical CIRRUS entries attributed to their authors. Bump `@coywolf/create-den` whenever its embedded PDS version changes. Keep the PDS and provider from the same tested revision.
+2. Once the hold is lifted, reconcile any changesets added since preparation and update the publication notices in the README, package guides and documentation. Review the final tarballs again after these changes. Require green `test` and `e2e` checks on that PR.
 3. Use a clean checkout of the approved release commit with Node.js 26 and the pnpm version in `package.json`. Confirm that your npm account has publishing rights for `@coywolf` and enable two-factor authentication. Never put credentials in the checkout.
 
 ## Rehearse without publishing
@@ -35,7 +35,7 @@ The private check app and reference matrix stay private. The standalone server r
 
 ## Publish only after approval
 
-Use the same shell and reviewed tarballs. Sign in with `npm login --registry=https://registry.npmjs.org/`, confirm your username with `npm whoami --registry=https://registry.npmjs.org/` and check that each name and version is available. Stop if a version is taken. Git tags must match the approved source for each package. The updater reads changelogs from tags such as `@coywolf/den@0.21.0`.
+Repeat the rehearsal on the exact approved release commit. Use the same shell and reviewed tarballs. Sign in with `npm login --registry=https://registry.npmjs.org/`, confirm your username with `npm whoami --registry=https://registry.npmjs.org/` and check that each name and version is available. Stop if a version is taken. Git tags must match the approved source for each package. The updater reads changelogs from tags such as `@coywolf/den@0.1.0`.
 
 For each approved package in the order above, set `pkg` to the directory name and run the following commands one at a time. Confirm each tag and registry result before proceeding to the next package. Never move an existing release tag.
 

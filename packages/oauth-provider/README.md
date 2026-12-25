@@ -1,5 +1,7 @@
 # @coywolf/den-oauth-provider
 
+> **Den 0.1.0 is awaiting publication.** Build from [source](https://github.com/coywolf-llc/den#build-and-test-locally) and use test accounts. The npm commands below apply after publication.
+
 AT Protocol OAuth 2.1 Authorization Server for Cloudflare Workers.
 
 A complete OAuth 2.1 provider implementation that enables "Login with Bluesky" functionality for your PDS. Built specifically for Cloudflare Workers with Durable Objects.
