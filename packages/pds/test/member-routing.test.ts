@@ -48,6 +48,53 @@ describe("member dispatch", () => {
 		expect(account(east).id.equals(account(west).id)).toBe(false);
 	});
 
+	it("lists each member's actual repository state across deactivation and reactivation", async () => {
+		const list = async (row: MemberEnv) => {
+			const response = await call(row, "/xrpc/com.atproto.sync.listRepos");
+			expect(response.status).toBe(200);
+			return response.json();
+		};
+		const snapshot = async (row: MemberEnv) => {
+			const response = await call(
+				row,
+				"/xrpc/com.atproto.sync.getLatestCommit?did=" + row.DID,
+			);
+			expect(response.status).toBe(200);
+			const { cid, rev } = await response.json<{ cid: string; rev: string }>();
+			return { did: row.DID, head: cid, rev, active: true };
+		};
+
+		const [a, b] = await Promise.all([snapshot(east), snapshot(west)]);
+		expect(await list(east)).toEqual({ repos: [a] });
+		using repo = await account(east).repo();
+		await repo.deactivateAccount();
+		try {
+			const [inactive, other] = await Promise.all([list(east), list(west)]);
+			expect(inactive).toEqual({
+				repos: [{ ...a, active: false, status: "deactivated" }],
+			});
+			expect(other).toEqual({ repos: [b] });
+			const status = await call(
+				east,
+				"/xrpc/com.atproto.sync.getRepoStatus?did=" + east.DID,
+			);
+			expect(await status.json()).toEqual({
+				did: east.DID,
+				active: false,
+				status: "deactivated",
+			});
+			const latest = await call(
+				east,
+				"/xrpc/com.atproto.sync.getLatestCommit?did=" + east.DID,
+			);
+			expect(latest.status).toBe(400);
+			expect(await latest.json()).toMatchObject({ error: "RepoDeactivated" });
+		} finally {
+			await repo.activateAccount();
+		}
+		expect(await list(east)).toEqual({ repos: [a] });
+	});
+
 	it("requires an active exact HTTPS origin and an explicit selection", async () => {
 		const path = "/.well-known/atproto-did";
 		for (const url of [
