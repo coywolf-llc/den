@@ -218,6 +218,8 @@ Memory during an import is the archive itself, a block index of about 11 MiB per
 
 The proposed revision is 65 commits ahead of CIRRUS PDS 0.20.2 at `758b7bd8b8df0791cbfca164e264b5eed9822e53`. Node 26.15.1 and pnpm 11.24.0 produced PDS entry SHA-256 `b9f1e1385de2045f0bb016b80e1496908570f41173ca894ec2820d55d96157e7` and OAuth provider entry SHA-256 `27b29878d7fd2fb77b474239636f4cb2486a753939a95bb8d472dceb908fa0ec` with the frozen lockfile. The offline install, workspace build, package checks, 1,085 tests, Knip and 34 end-to-end tests passed locally with outbound network access denied except loopback. The end-to-end setup runs `npm install` in a temporary folder and waits on retries without a network, so set `npm_config_offline=true` to use npm's local cache. Consumer pins and the publication hold remain unchanged.
 
+Merged as [PR 21](https://github.com/coywolf-llc/den/pull/21) at `bf26ba03801fb5b3afd0e1b8f0145c18ec19db98` on 2026-12-26 16:48:29 UTC. Tested head `010875116d87432fc8af0c27a3e5a63d1b0bed15`. GitHub Actions [`test`](https://github.com/coywolf-llc/den/actions/runs/51977537202) and [`e2e`](https://github.com/coywolf-llc/den/actions/runs/51977537194) succeeded on that head. The first `test` run failed at `9d521f3` because a new test compared colored output. `0108751` corrects the test.
+
 ## Dashboard activation over missing media · 2026-12-26 UTC
 
 The review above left activation from `pds dashboard` as an owner decision. The owner chose a warning and a question, with the option to continue.
