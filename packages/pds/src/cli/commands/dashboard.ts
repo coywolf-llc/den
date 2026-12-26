@@ -11,6 +11,7 @@ import { getTargetUrl } from "../utils/cli-helpers.js";
 import {
 	checkHandleResolutionDetailed,
 	checkDidResolution,
+	countMissingBlobs,
 } from "../utils/checks.js";
 
 // ============================================
@@ -287,6 +288,8 @@ interface DashboardState {
 	notifications: Notification[];
 	accountActive: boolean;
 	wsConnected: boolean;
+	/** Shown above the footer until it is cleared. */
+	warning: string | null;
 	statusMessage: string | null;
 	statusMessageTimeout: ReturnType<typeof setTimeout> | null;
 	handleCheck: { ok: boolean; methods: string[] } | null;
@@ -310,6 +313,7 @@ function createInitialState(): DashboardState {
 		notifications: [],
 		accountActive: false,
 		wsConnected: false,
+		warning: null,
 		statusMessage: null,
 		statusMessageTimeout: null,
 		handleCheck: null,
@@ -662,7 +666,9 @@ function renderDashboard(
 		for (const sub of state.subscriberDetails.slice(0, 3)) {
 			const ip = sub.ip ? shortenIP(sub.ip) : "";
 			col2.push(
-				pc.dim(`  ${relativeTime(sub.connectedAt)}  cursor: ${sub.cursor}  ${ip}`),
+				pc.dim(
+					`  ${relativeTime(sub.connectedAt)}  cursor: ${sub.cursor}  ${ip}`,
+				),
 			);
 		}
 	}
@@ -737,7 +743,9 @@ function renderDashboard(
 	}
 
 	// Footer with contextual keybindings
-	lines.push("");
+	lines.push(
+		state.warning ? truncate(indent + pc.red(state.warning), cols) : "",
+	);
 	const keys: string[] = [];
 	if (!state.accountActive) {
 		keys.push(`${pc.dim("[a]")} activate`);
@@ -772,15 +780,123 @@ function setStatusMessage(
 	state: DashboardState,
 	message: string,
 	render: () => void,
-	durationMs = 3000,
+	durationMs: number | null = 3000,
+	onExpire?: () => void,
 ): void {
 	if (state.statusMessageTimeout) clearTimeout(state.statusMessageTimeout);
+	state.statusMessageTimeout = null;
 	state.statusMessage = message;
 	render();
+	if (durationMs === null) return;
 	state.statusMessageTimeout = setTimeout(() => {
 		state.statusMessage = null;
+		onExpire?.();
 		render();
 	}, durationMs);
+}
+
+// ============================================
+// Activation
+// ============================================
+
+/**
+ * Handle the keys that activate the account. Returns whether a key was used.
+ *
+ * The first [a] checks imported media and then asks. A different key answers
+ * the question about missing media, so pressing [a] twice cannot skip it.
+ */
+function createActivation(
+	client: PDSClient,
+	state: DashboardState,
+	render: () => void,
+): (key: string) => Promise<boolean> {
+	let step: "idle" | "busy" | "confirm" | "override" = "idle";
+
+	function reset(): void {
+		step = "idle";
+		state.warning = null;
+	}
+
+	async function check(): Promise<void> {
+		step = "busy";
+		// Every referenced file is read, so this can take minutes.
+		setStatusMessage(state, "Checking imported media\u2026", render, null);
+		try {
+			const missing = await countMissingBlobs(client);
+			state.warning = missing
+				? `${missing} media file${missing === 1 ? "" : "s"} missing. Keep the previous server and original media.`
+				: null;
+		} catch (err) {
+			state.warning = `Could not check media: ${err instanceof Error ? err.message : "unknown error"}`;
+		}
+		if (state.accountActive) {
+			// Activated elsewhere while the check ran.
+			step = "idle";
+			setStatusMessage(state, "Already active", render);
+		} else if (state.warning) {
+			step = "override";
+			setStatusMessage(state, "Activate anyway? [y/N]", render, 30000, reset);
+		} else {
+			step = "confirm";
+			setStatusMessage(
+				state,
+				"Press [a] again to activate",
+				render,
+				10000,
+				reset,
+			);
+		}
+	}
+
+	async function activate(): Promise<void> {
+		step = "busy";
+		setStatusMessage(state, "Activating\u2026", render, null);
+		try {
+			await client.activateAccount();
+			state.accountActive = true;
+			step = "idle";
+			setStatusMessage(
+				state,
+				state.warning
+					? "Activated with a warning"
+					: pc.green("\u2713 Account activated"),
+				render,
+				5000,
+			);
+		} catch (err) {
+			reset();
+			setStatusMessage(
+				state,
+				pc.red(
+					`\u2717 ${err instanceof Error ? err.message : "Activation failed"}`,
+				),
+				render,
+				5000,
+			);
+		}
+	}
+
+	return async (key) => {
+		if (step === "busy") return true;
+		if (step === "override") {
+			if (key === "y" || key === "Y") {
+				await activate();
+			} else {
+				reset();
+				setStatusMessage(
+					state,
+					"Not activated. Run 'pds migrate' first.",
+					render,
+					5000,
+				);
+			}
+			return true;
+		}
+		if ((key !== "a" && key !== "A") || state.accountActive) return false;
+		if (step === "confirm") await activate();
+		else await check();
+		return true;
+	};
 }
 
 // ============================================
@@ -926,14 +1042,7 @@ export const dashboardCommand = defineCommand({
 		intervals.push(
 			setInterval(
 				() =>
-					fetchIdentityChecks(
-						client,
-						handle,
-						did,
-						pdsHostname,
-						state,
-						render,
-					),
+					fetchIdentityChecks(client, handle, did, pdsHostname, state, render),
 				15000,
 			),
 		);
@@ -950,8 +1059,7 @@ export const dashboardCommand = defineCommand({
 			process.stdin.resume();
 			process.stdin.setEncoding("utf8");
 
-			let activateConfirmTimeout: ReturnType<typeof setTimeout> | null = null;
-			let awaitingActivateConfirm = false;
+			const activation = createActivation(client, state, render);
 
 			process.stdin.on("data", async (key: string) => {
 				// Ctrl+C
@@ -966,49 +1074,8 @@ export const dashboardCommand = defineCommand({
 					process.exit(0);
 				}
 
-				// a = activate (only when inactive, with inline confirmation)
-				if (key === "a" || key === "A") {
-					if (state.accountActive) return;
-					if (awaitingActivateConfirm) {
-						awaitingActivateConfirm = false;
-						if (activateConfirmTimeout)
-							clearTimeout(activateConfirmTimeout);
-						setStatusMessage(state, "Activating\u2026", render, 10000);
-						try {
-							await client.activateAccount();
-							state.accountActive = true;
-							setStatusMessage(
-								state,
-								pc.green("\u2713 Account activated"),
-								render,
-								5000,
-							);
-						} catch (err) {
-							setStatusMessage(
-								state,
-								pc.red(
-									`\u2717 ${err instanceof Error ? err.message : "Activation failed"}`,
-								),
-								render,
-								5000,
-							);
-						}
-					} else {
-						awaitingActivateConfirm = true;
-						setStatusMessage(
-							state,
-							"Press [a] again to activate",
-							render,
-							3000,
-						);
-						activateConfirmTimeout = setTimeout(() => {
-							awaitingActivateConfirm = false;
-							state.statusMessage = null;
-							render();
-						}, 3000);
-					}
-					return;
-				}
+				// a = activate (only when inactive, after a media check)
+				if (await activation(key)) return;
 
 				// r = request crawl (only when active)
 				if (key === "r" || key === "R") {
@@ -1047,9 +1114,7 @@ export const dashboardCommand = defineCommand({
 					} catch (err) {
 						setStatusMessage(
 							state,
-							pc.red(
-								`\u2717 ${err instanceof Error ? err.message : "Failed"}`,
-							),
+							pc.red(`\u2717 ${err instanceof Error ? err.message : "Failed"}`),
 							render,
 						);
 					}

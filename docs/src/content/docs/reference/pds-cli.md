@@ -196,6 +196,8 @@ Shows:
 
 Footer keybindings depend on account state: `[a]` activate when inactive; `[r]` request crawl and `[e]` emit identity when active. `[q]` exits.
 
+`[a]` first checks that imported media is readable, which can take minutes for a large account. If all of it is, press `[a]` again to activate. If media is missing or can't be checked, the dashboard shows a warning and asks whether to activate anyway. Press `y` to continue. Any other key stops. It does not check handle resolution or the DID document as [`activate`](#activate) does.
+
 ## passkey
 
 Manage WebAuthn passkeys.
