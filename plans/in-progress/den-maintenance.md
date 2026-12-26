@@ -161,3 +161,12 @@ On `eb72607`, [the two-member test](../../packages/pds/test/member-routing.test.
 The three sync handlers read the activation flag and head through one [scoped repository reference](https://developers.cloudflare.com/workers/runtime-apis/rpc/lifecycle/) per request. This does not guarantee an atomic snapshot or measure hosted request costs.
 
 The proposed revision is 52 commits ahead of CIRRUS PDS 0.20.2 at `758b7bd8b8df0791cbfca164e264b5eed9822e53`. Node 26.15.1 and pnpm 11.24.0 produced PDS entry SHA-256 `e8f0ced62e2aa6b2b86432b495ebc49860583d38201e583a8fc7268711a2ed84` and OAuth provider entry SHA-256 `27b29878d7fd2fb77b474239636f4cb2486a753939a95bb8d472dceb908fa0ec` with the frozen lockfile. The workspace build, package checks, 1,058 tests, Knip and 34 end-to-end tests passed locally. The separate PDS test project had the same 37 TypeScript diagnostics by file, code and message on both revisions. Consumer pins and publication hold remain unchanged.
+
+## Offline transfer evidence on 185549d
+
+[Two local tests](../../packages/pds/test/transfer-evidence.test.ts) use separate Durable Objects for one synthetic DID. The streamed CAR preserved the head, revision, three records, image reference, reply links and follow. Image bytes moved separately, with an empty destination simulated by clearing only the fixture image from the shared local bucket. The test uses repository and blob APIs, without a hosted transfer or identity switch.
+
+- A truncated retry after a successful inactive import left zero blocks. The engine destroys the prior root before parsing the replacement. A full retry worked from the retained source. A repeat on an active repository was refused.
+- Activation was possible with one missing image. Between tracking the uploaded bytes and promoting them, the missing list was empty while the image was still unavailable. The upload handler performs those operations in that order. The CLI's final count alone cannot prove readability. This is a simulated interruption, not a measured provider failure.
+
+These assertions describe observations for review. Revisit them if recovery behavior changes. Keep the source and separate image inventory until destination reads match. No repair or release decision is implied.
