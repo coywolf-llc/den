@@ -22,11 +22,8 @@ import {
 	type CheckResult,
 } from "../utils/checks.js";
 
-interface Check {
+interface Check extends CheckResult {
 	name: string;
-	ok: boolean;
-	message: string;
-	detail?: string;
 }
 
 /**
@@ -383,6 +380,21 @@ export const activateCommand = defineCommand({
 			);
 			p.log.info("Once your handle and DID are configured correctly, run:");
 			p.log.info("  pds emit-identity");
+		}
+
+		if (hasFailures) {
+			// The account is live because the failed checks were overridden.
+			// Close with what is still open, not as a finished migration.
+			const missing = checks.find((c) => c.missingBlobs)?.missingBlobs;
+			if (missing) {
+				p.log.warn(
+					`${missing} imported media file${missing === 1 ? " is" : "s are"} still missing from this PDS.`,
+				);
+				p.log.warn("Keep the previous server and your original media.");
+				process.exitCode = 1;
+			}
+			p.outro("Account activated with failed checks.");
+			return;
 		}
 
 		p.outro("All set!");

@@ -10,6 +10,8 @@ export interface CheckResult {
 	ok: boolean;
 	message: string;
 	detail?: string;
+	/** Imported media that the destination could not serve, when counted. */
+	missingBlobs?: number;
 }
 
 /**
@@ -219,6 +221,7 @@ export function checkBlobsImported(
 			ok: false,
 			message: `${missingBlobs} of ${status.expectedBlobs} migrated blobs missing`,
 			detail: "Run 'pds migrate' to import missing blobs before activating",
+			missingBlobs,
 		};
 	}
 	return {
