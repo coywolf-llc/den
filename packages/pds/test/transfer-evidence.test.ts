@@ -1,6 +1,10 @@
 import { it, expect } from "vitest";
 import { env } from "./helpers";
-import { slots, destination } from "./fixtures/pds-worker/members";
+import {
+	evidenceMember,
+	slots,
+	destination,
+} from "./fixtures/pds-worker/members";
 import { memberObjectId, type MemberEnv } from "../src/index";
 import { BlobStore } from "../src/repo/blobs";
 
@@ -9,7 +13,7 @@ function object(row: MemberEnv) {
 }
 const post = "app.bsky.feed.post";
 const createdAt = "2026-12-01T00:00:00.000Z";
-const source = slots(env)[0]!;
+const source = slots(env).map(evidenceMember)[0]!;
 const target = destination(source);
 const img = Uint8Array.from(
 	atob(
@@ -50,7 +54,7 @@ it("transfers repository records into a different object, then accounts for its 
 	await from.createRecord(follow, "peer", {
 		$type: follow,
 		createdAt,
-		subject: slots(env)[1]!.DID,
+		subject: slots(env).map(evidenceMember)[1]!.DID,
 	});
 	const archive = await a.fetch(
 		"https://" + source.PDS_HOSTNAME + "/xrpc/com.atproto.sync.getRepo",
@@ -106,7 +110,7 @@ it("transfers repository records into a different object, then accounts for its 
 });
 
 it("measures what survives an interrupted retry on an inactive target", async () => {
-	const source = slots(env)[1]!,
+	const source = slots(env).map(evidenceMember)[1]!,
 		target = destination(source);
 	const a = object(source);
 	using from = await a.repo();

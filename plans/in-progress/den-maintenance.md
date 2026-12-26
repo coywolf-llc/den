@@ -170,3 +170,9 @@ The proposed revision is 52 commits ahead of CIRRUS PDS 0.20.2 at `758b7bd8b8df0
 - Activation was possible with one missing image. Between tracking the uploaded bytes and promoting them, the missing list was empty while the image was still unavailable. The upload handler performs those operations in that order. The CLI's final count alone cannot prove readability. This is a simulated interruption, not a measured provider failure.
 
 These assertions describe observations for review. Revisit them if recovery behavior changes. Keep the source and separate image inventory until destination reads match. No repair or release decision is implied.
+
+## Offline member isolation on 185549d
+
+[Account and bucket tests](../../packages/pds/test/isolation-evidence.test.ts) check 12 identical record keys per account, overlapping reads, deactivation and another account's write, refusal of an inactive selection and restoration of the original head. No record crossed accounts. This models removal from selection with data retained, not durable deletion. Two independent blob stores staged the same bytes under distinct DIDs. Promotion and deletion affected only the selected DID. The member configuration refuses a BLOBS binding, so this does not demonstrate member media integration.
+
+Run from packages/pds after the offline build with pnpm exec vitest run test/{isolation-evidence,transfer-evidence,migration,member-routing,member-grants,member-streams}.test.ts in Bash. All 61 tests passed. Default test slots were reused by other suites during an initial combined run. The evidence tests now allocate dedicated Durable Object IDs without changing existing slot assignments.

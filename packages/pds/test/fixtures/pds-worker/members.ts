@@ -13,8 +13,9 @@ export function slots(bindings: PDSEnv): MemberEnv[] {
 export class MemberTest extends AccountDurableObject {
 	constructor(ctx: DurableObjectState, runtime: PDSEnv) {
 		const rows = slots(runtime);
-		const matches = [...rows, ...rows.map(destination)].filter((row) =>
-			ctx.id.equals(memberObjectId(row, row.MEMBER.id)),
+		const isolated = rows.map(evidenceMember);
+		const matches = [...rows, ...isolated, ...isolated.map(destination)].filter(
+			(row) => ctx.id.equals(memberObjectId(row, row.MEMBER.id)),
 		);
 		if (matches.length !== 1) throw new Error("Expected one directory member");
 		super(ctx, matches[0]!);
@@ -26,5 +27,13 @@ export function destination(source: MemberEnv): MemberEnv {
 	return {
 		...source,
 		MEMBER: { ...source.MEMBER, id: "transfer-" + source.MEMBER.id },
+	};
+}
+
+// Other test files can write to the default slots in this same worker.
+export function evidenceMember(source: MemberEnv): MemberEnv {
+	return {
+		...source,
+		MEMBER: { ...source.MEMBER, id: "evidence-" + source.MEMBER.id },
 	};
 }
