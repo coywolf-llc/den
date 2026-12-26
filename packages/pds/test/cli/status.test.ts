@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { runCommand } from "citty";
 import { statusCommand } from "../../src/cli/commands/status.js";
 
@@ -101,7 +102,8 @@ describe("pds status", () => {
 		vi.restoreAllMocks();
 	});
 
-	const output = () => lines.join("\n");
+	// Colors are on in CI and would split the text being compared.
+	const output = () => stripVTControlCharacters(lines.join("\n"));
 
 	it("fails an active account whose imported media is missing", async () => {
 		pds.active = true;
