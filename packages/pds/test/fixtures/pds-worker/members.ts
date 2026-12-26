@@ -14,9 +14,14 @@ export class MemberTest extends AccountDurableObject {
 	constructor(ctx: DurableObjectState, runtime: PDSEnv) {
 		const rows = slots(runtime);
 		const isolated = rows.map(evidenceMember);
-		const matches = [...rows, ...isolated, ...isolated.map(destination)].filter(
-			(row) => ctx.id.equals(memberObjectId(row, row.MEMBER.id)),
-		);
+		const reviewed = rows.map(reviewMember);
+		const matches = [
+			...rows,
+			...isolated,
+			...isolated.map(destination),
+			...reviewed,
+			...reviewed.map(destination),
+		].filter((row) => ctx.id.equals(memberObjectId(row, row.MEMBER.id)));
 		if (matches.length !== 1) throw new Error("Expected one directory member");
 		super(ctx, matches[0]!);
 	}
@@ -35,5 +40,14 @@ export function evidenceMember(source: MemberEnv): MemberEnv {
 	return {
 		...source,
 		MEMBER: { ...source.MEMBER, id: "evidence-" + source.MEMBER.id },
+	};
+}
+
+// Objects for the independent review of the transfer repairs. The evidence
+// objects above keep their own state.
+export function reviewMember(source: MemberEnv): MemberEnv {
+	return {
+		...source,
+		MEMBER: { ...source.MEMBER, id: "review-" + source.MEMBER.id },
 	};
 }

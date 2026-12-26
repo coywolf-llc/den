@@ -2,6 +2,10 @@ import { CID } from "@atproto/lex-data";
 import { BlockMap, type CommitData } from "@atproto/repo";
 import { ReadableBlockstore, type RepoStorage } from "@atproto/repo";
 
+// Raise this when the importer learns to index another reference format.
+// A lower stored value means record_blob may be missing references.
+const BLOB_INDEX_VERSION = 1;
+
 /**
  * SQLite-backed repository storage for Cloudflare Durable Objects.
  *
@@ -40,7 +44,8 @@ export class SqliteRepoStorage
 				rev TEXT,
 				seq INTEGER NOT NULL DEFAULT 0,
 				active INTEGER NOT NULL DEFAULT 1,
-				email TEXT
+				email TEXT,
+				blob_index INTEGER NOT NULL DEFAULT 0
 			);
 
 			-- Initialize with empty state if not exists
@@ -83,6 +88,16 @@ export class SqliteRepoStorage
 		// Migration: add email column for existing databases
 		try {
 			this.sql.exec("ALTER TABLE repo_state ADD COLUMN email TEXT");
+		} catch {
+			// Column already exists
+		}
+
+		// Migration: an import before this column existed left legacy image
+		// references out of record_blob. Zero marks that index for completion.
+		try {
+			this.sql.exec(
+				"ALTER TABLE repo_state ADD COLUMN blob_index INTEGER NOT NULL DEFAULT 0",
+			);
 		} catch {
 			// Column already exists
 		}
@@ -198,9 +213,10 @@ export class SqliteRepoStorage
 			for (const name of collections) this.addCollection(name);
 			for (const [uri, cids] of references) this.addRecordBlobs(uri, cids);
 			this.sql.exec(
-				"UPDATE repo_state SET root_cid=?,rev=? WHERE id=1",
+				"UPDATE repo_state SET root_cid=?,rev=?,blob_index=? WHERE id=1",
 				root.toString(),
 				rev,
+				BLOB_INDEX_VERSION,
 			);
 		});
 	}
@@ -397,6 +413,40 @@ export class SqliteRepoStorage
 			size,
 			mimeType,
 		);
+	}
+
+	/**
+	 * Whether record_blob holds every reference format the importer reads.
+	 */
+	hasCurrentBlobIndex(): boolean {
+		const rows = this.sql
+			.exec("SELECT blob_index FROM repo_state WHERE id = 1")
+			.toArray();
+		return ((rows[0]?.blob_index as number) ?? 0) >= BLOB_INDEX_VERSION;
+	}
+
+	/**
+	 * Add the references an earlier importer left out and mark the index
+	 * current, together. Changes nothing and returns false if the repository
+	 * is no longer the one the references were read from.
+	 */
+	completeBlobIndex(
+		root: CID | null,
+		references: Map<string, string[]>,
+	): boolean {
+		return this.durable.transactionSync(() => {
+			const rows = this.sql
+				.exec("SELECT root_cid FROM repo_state WHERE id = 1")
+				.toArray();
+			const stored = (rows[0]?.root_cid as string | null) ?? null;
+			if (stored !== (root?.toString() ?? null)) return false;
+			for (const [uri, cids] of references) this.addRecordBlobs(uri, cids);
+			this.sql.exec(
+				"UPDATE repo_state SET blob_index = ? WHERE id = 1",
+				BLOB_INDEX_VERSION,
+			);
+			return true;
+		});
 	}
 
 	/**

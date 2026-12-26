@@ -227,7 +227,8 @@ export class RepoFacet extends RpcTarget {
 		return this.storage.countBlocks();
 	}
 
-	countExpectedBlobs(): number {
+	async countExpectedBlobs(): Promise<number> {
+		await this.completeBlobIndex();
 		return this.storage.countExpectedBlobs();
 	}
 
@@ -235,11 +236,24 @@ export class RepoFacet extends RpcTarget {
 		return this.storage.countImportedBlobs();
 	}
 
-	listReferencedBlobs(
+	async listReferencedBlobs(
 		limit: number,
 		cursor?: string,
-	): { blobs: Array<{ cid: string; recordUri: string }>; cursor?: string } {
+	): Promise<{
+		blobs: Array<{ cid: string; recordUri: string }>;
+		cursor?: string;
+	}> {
+		await this.completeBlobIndex();
 		return this.storage.listReferencedBlobs(limit, cursor);
+	}
+
+	// A repository imported by an earlier version has no legacy image
+	// references in its index. Add them before the index is counted or listed,
+	// in turn with imports and other changes to the head. Uploads do not wait
+	// for this: an upload that stays staged is still reported as missing.
+	private async completeBlobIndex(): Promise<void> {
+		if (this.storage.hasCurrentBlobIndex()) return;
+		await this.write(() => this.engine.ensureBlobIndex());
 	}
 
 	/**

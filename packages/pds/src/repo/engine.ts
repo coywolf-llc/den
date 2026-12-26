@@ -927,6 +927,26 @@ export class RepoEngine {
 	}
 
 	/**
+	 * Index the legacy image references that an import by an earlier version
+	 * left out, so media verification and status cover them. Typed references
+	 * were always indexed. Reads the stored repository once per account.
+	 */
+	async ensureBlobIndex(): Promise<void> {
+		if (this.storage.hasCurrentBlobIndex()) return;
+		const root = await this.storage.getRoot();
+		const references = new Map<string, string[]>();
+		if (root) {
+			const stored = await Repo.load(this.storage, root);
+			for await (const { collection, rkey, record } of stored.walkRecords()) {
+				const cids = extractBlobCids(record, true);
+				if (cids.length)
+					references.set(`at://${this.did}/${collection}/${rkey}`, cids);
+			}
+		}
+		this.storage.completeBlobIndex(root, references);
+	}
+
+	/**
 	 * Reset migration state.
 	 * Clears imported repo and blob tracking to allow re-import.
 	 * Only works when account is deactivated.
@@ -1015,7 +1035,7 @@ function serializeRecord(obj: unknown): unknown {
  * Extract blob CIDs from a record by recursively searching for blob references.
  * Blob refs have the structure: { $type: "blob", ref: CID, mimeType, size }
  */
-function extractBlobCids(obj: unknown): string[] {
+function extractBlobCids(obj: unknown, legacyOnly = false): string[] {
 	const cids: string[] = [];
 
 	function walk(value: unknown): void {
@@ -1023,7 +1043,7 @@ function extractBlobCids(obj: unknown): string[] {
 
 		// Check if this is a blob reference using @atproto/lex-data helper
 		if (isBlobRef(value)) {
-			cids.push(value.ref.toString());
+			if (!legacyOnly) cids.push(value.ref.toString());
 			return; // No need to recurse into blob ref properties
 		}
 
