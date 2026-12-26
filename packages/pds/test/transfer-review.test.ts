@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { Repo } from "@atproto/repo";
+import { BlockMap, Repo, readCarWithRoot } from "@atproto/repo";
 import { CID } from "@atproto/lex-data";
 import { afterEach, expect, it, vi } from "vitest";
 import type { AuthedAppEnv } from "../src/types";
@@ -259,4 +259,47 @@ it("does not mark the index complete for a repository that changed meanwhile", a
 		);
 		expect(storage.hasCurrentBlobIndex()).toBe(true);
 	});
+});
+
+it("validates and stores an archive without copying its block index", async () => {
+	const row = rows[1]!;
+	using from = await object(row).repo();
+	// More than 25 blocks, so the archive reader yields while it parses.
+	for (let i = 0; i < 40; i++)
+		await from.createRecord(post, "post" + i, {
+			$type: post,
+			text: "Entry " + i,
+			createdAt,
+		});
+	const car = await exportRepository(row);
+	const head = await from.getStatus();
+	const target = destinationOf(row);
+	using to = await target.stub.repo();
+	await to.deactivateAccount();
+
+	// Each of these parses every block's CID. One copy into the staging store
+	// and one pass for the inserts made a 22 MiB archive of 76,000 blocks cost
+	// about 0.8 s more on the review machine, with a second index in memory.
+	const iterate = vi.spyOn(BlockMap.prototype, Symbol.iterator);
+	const copy = vi.spyOn(BlockMap.prototype, "addMap");
+	await runInDurableObject(target.stub, async (instance) => {
+		await (await instance.repo()).importRepo(car);
+	});
+	expect(iterate).not.toHaveBeenCalled();
+	expect(copy).not.toHaveBeenCalled();
+	vi.restoreAllMocks();
+
+	// The stored repository is complete and matches the source.
+	expect(await to.getStatus()).toEqual(head);
+	expect(await to.countRecords()).toBe(40);
+	expect(await to.listRecords(post, { limit: 100 })).toEqual(
+		await from.listRecords(post, { limit: 100 }),
+	);
+	const stored = await readCarWithRoot(
+		await exportRepository(destination(row)),
+	);
+	const sent = await readCarWithRoot(car);
+	expect(stored.root.toString()).toBe(sent.root.toString());
+	expect(stored.blocks.equals(sent.blocks)).toBe(true);
+	expect(sent.blocks.size).toBeGreaterThan(40);
 });

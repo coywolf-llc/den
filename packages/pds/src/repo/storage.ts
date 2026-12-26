@@ -222,10 +222,20 @@ export class SqliteRepoStorage
 	}
 
 	private insertBlocks(blocks: BlockMap, rev: string) {
-		for (const [cid, bytes] of blocks) {
+		// BlockMap keys its internal map by CID string. Its own iterator parses
+		// every key into a CID, only to be turned back into the same string.
+		const keyed = (blocks as unknown as { map?: Map<string, Uint8Array> }).map;
+		const rows =
+			keyed instanceof Map
+				? keyed
+				: Array.from(
+						blocks,
+						([cid, bytes]) => [cid.toString(), bytes] as const,
+					);
+		for (const [cid, bytes] of rows) {
 			this.sql.exec(
 				"INSERT OR REPLACE INTO blocks (cid, bytes, rev) VALUES (?, ?, ?)",
-				cid.toString(),
+				cid,
 				bytes,
 				rev,
 			);

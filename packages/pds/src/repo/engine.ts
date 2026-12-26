@@ -899,7 +899,11 @@ export class RepoEngine {
 		// Validate only incoming blocks. A partial transfer must never borrow
 		// a missing record from the previous repository.
 		const { root, blocks } = await readCarWithRoot(carBytes);
-		const candidate = await Repo.load(new MemoryBlockstore(blocks), root);
+		// Read the parsed blocks in place. Passing them to the constructor
+		// copies the whole index and parses every CID again.
+		const staged = new MemoryBlockstore();
+		staged.blocks = blocks;
+		const candidate = await Repo.load(staged, root);
 		if (candidate.did !== this.did)
 			throw Error(
 				"DID mismatch: CAR file contains DID " +
