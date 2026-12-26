@@ -40,6 +40,13 @@ Den is a fork of [Cirrus](https://github.com/ascorbic/cirrus), a personal data s
 | Member grant retirement | [Private registration and cleanup](packages/pds/src/member-grants.ts) | [Local comparison](plans/in-progress/den-maintenance.md#member-grant-retirement--2026-12-22-utc) |
 | Member stream shutdown | [Account object](packages/pds/src/account-do.ts) | [Local comparison](plans/in-progress/den-maintenance.md#member-stream-shutdown--2026-12-21-utc) |
 | Durable relay checks per account and provider | [Relay](packages/pds/src/relay.ts) | [PR 6](https://github.com/coywolf-llc/den/pull/6) · [Local comparison](plans/in-progress/den-maintenance.md#durable-relay-checks--2026-12-21-utc) |
+| Inactive import replacement | `04a3d07` | [Offline repair](plans/in-progress/den-maintenance.md#offline-repair-of-inactive-import-retries) · [Independent review](plans/in-progress/den-maintenance.md#independent-review-of-the-transfer-repairs--2026-12-26-utc) |
+| Verified migration media | `b0c1645` | [Offline verification](plans/in-progress/den-maintenance.md#offline-verification-of-migration-media) · [Independent review](plans/in-progress/den-maintenance.md#independent-review-of-the-transfer-repairs--2026-12-26-utc) |
+| Media verification check before a migration changes the destination | `30b93de` | [Independent review](plans/in-progress/den-maintenance.md#independent-review-of-the-transfer-repairs--2026-12-26-utc) |
+| Media index of repositories imported earlier | `846779f` | [Independent review](plans/in-progress/den-maintenance.md#independent-review-of-the-transfer-repairs--2026-12-26-utc) |
+| Replacement archive read without a second block index | `e44aa8a` | [Independent review](plans/in-progress/den-maintenance.md#independent-review-of-the-transfer-repairs--2026-12-26-utc) |
+| Activation over missing media | `1acc46f` | [Independent review](plans/in-progress/den-maintenance.md#independent-review-of-the-transfer-repairs--2026-12-26-utc) |
+| Status of an active account with missing media | `005c4dc` | [Independent review](plans/in-progress/den-maintenance.md#independent-review-of-the-transfer-repairs--2026-12-26-utc) |
 
 [Merge rehearsal and outstanding coverage](plans/in-progress/den-maintenance.md). The tested code at `195d134` was seven commits ahead of `758b7bd`. Its rebuilt PDS entry has SHA-256 `7ed113a089f0c2f9c1c053ab314ee9235db6fc8706ceae301f75711b75e3c86e`.
 
