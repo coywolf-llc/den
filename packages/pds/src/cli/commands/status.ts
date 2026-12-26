@@ -263,8 +263,16 @@ export const statusCommand = defineCommand({
 			);
 			if (blobCheck.ok) {
 				console.log(`  ${CHECK} ${blobCheck.message}`);
+			} else if (status.active) {
+				// A live account already serves these records without their media.
+				console.log(`  ${CROSS} ${blobCheck.message}`);
+				console.log(
+					pc.dim("      Keep the previous server and your original media"),
+				);
+				hasErrors = true;
 			} else {
 				console.log(`  ${WARN} ${blobCheck.message}`);
+				console.log(pc.dim(`      ${blobCheck.detail}`));
 				hasWarnings = true;
 			}
 			console.log(
