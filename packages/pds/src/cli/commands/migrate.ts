@@ -166,6 +166,21 @@ export const migrateCommand = defineCommand({
 
 		spinner.stop("Account status retrieved");
 
+		// An older destination cannot verify stored media. Stop before a reset
+		// or an import changes it.
+		try {
+			await targetClient.requireMediaVerification();
+		} catch (err) {
+			p.log.error(
+				err instanceof Error
+					? err.message
+					: "Could not check media verification",
+			);
+			p.log.info("Nothing was changed on the destination.");
+			p.outro("Migration cancelled.");
+			process.exit(1);
+		}
+
 		if (args.clean) {
 			if (status.active) {
 				p.log.error("Cannot reset: account is active");
@@ -226,8 +241,17 @@ export const migrateCommand = defineCommand({
 
 		if (status.active) {
 			p.log.warn(`Your account is already active at ${targetDomain}!`);
-			p.log.info("No migration needed - your PDS is live.");
-			p.outro("All good!");
+			const remaining = await countMissingBlobs(targetClient);
+			if (remaining) {
+				p.log.warn(
+					"The active repository has " +
+						num(remaining) +
+						" unavailable media files. Keep the source available.",
+				);
+				process.exitCode = 1;
+				return;
+			}
+			p.outro("The account is live. No imported media is missing.");
 			return;
 		}
 
@@ -428,7 +452,7 @@ export const migrateCommand = defineCommand({
 
 			spinner.message(`Transferring media ${progressBar(0, totalBlobs)}`);
 
-			// listMissingBlobs returns one entry per record that references a blob
+			// A shared image needs only one transfer even if a page repeats it.
 			const attempted = new Set<string>();
 			do {
 				const page = await targetClient.listMissingBlobs(100, cursor);
@@ -478,8 +502,12 @@ export const migrateCommand = defineCommand({
 				`Migration partially complete. ${remainingBlobs} images remaining.`,
 			);
 			p.log.info("Run 'pds migrate' again to continue.");
+			p.outro(
+				"Keep the source available until every image and video is verified.",
+			);
+			process.exitCode = 1;
+			return;
 		}
-
 		showNextSteps(pm, pdsDisplayName);
 		p.outro("Welcome to your new home in the Atmosphere! 🦋");
 	},

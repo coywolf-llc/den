@@ -36,5 +36,10 @@
 			"binding": "BLOBS",
 			"bucket_name": "test-blobs",
 		},
+		// A destination installation's media, apart from the source's.
+		{
+			"binding": "TRANSFER_BLOBS",
+			"bucket_name": "test-transfer-blobs",
+		},
 	],
 }

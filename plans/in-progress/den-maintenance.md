@@ -161,3 +161,59 @@ On `eb72607`, [the two-member test](../../packages/pds/test/member-routing.test.
 The three sync handlers read the activation flag and head through one [scoped repository reference](https://developers.cloudflare.com/workers/runtime-apis/rpc/lifecycle/) per request. This does not guarantee an atomic snapshot or measure hosted request costs.
 
 The proposed revision is 52 commits ahead of CIRRUS PDS 0.20.2 at `758b7bd8b8df0791cbfca164e264b5eed9822e53`. Node 26.15.1 and pnpm 11.24.0 produced PDS entry SHA-256 `e8f0ced62e2aa6b2b86432b495ebc49860583d38201e583a8fc7268711a2ed84` and OAuth provider entry SHA-256 `27b29878d7fd2fb77b474239636f4cb2486a753939a95bb8d472dceb908fa0ec` with the frozen lockfile. The workspace build, package checks, 1,058 tests, Knip and 34 end-to-end tests passed locally. The separate PDS test project had the same 37 TypeScript diagnostics by file, code and message on both revisions. Consumer pins and publication hold remain unchanged.
+
+## Offline transfer evidence on 185549d
+
+[Two local tests](../../packages/pds/test/transfer-evidence.test.ts) use separate Durable Objects for one synthetic DID. The streamed CAR preserved the head, revision, three records, image reference, reply links and follow. Image bytes moved separately, with an empty destination simulated by clearing only the fixture image from the shared local bucket. The test uses repository and blob APIs, without a hosted transfer or identity switch.
+
+- A truncated retry after a successful inactive import left zero blocks. The engine destroys the prior root before parsing the replacement. A full retry worked from the retained source. A repeat on an active repository was refused.
+- Activation was possible with one missing image. Between tracking the uploaded bytes and promoting them, the missing list was empty while the image was still unavailable. The upload handler performs those operations in that order. The CLI's final count alone cannot prove readability. This is a simulated interruption, not a measured provider failure.
+
+These assertions describe observations for review. Revisit them if recovery behavior changes. Keep the source and separate image inventory until destination reads match. No repair or release decision is implied.
+
+## Offline member isolation on 185549d
+
+[Account and bucket tests](../../packages/pds/test/isolation-evidence.test.ts) check 12 identical record keys per account, overlapping reads, deactivation and another account's write, refusal of an inactive selection and restoration of the original head. No record crossed accounts. This models removal from selection with data retained, not durable deletion. Two independent blob stores staged the same bytes under distinct DIDs. Promotion and deletion affected only the selected DID. The member configuration refuses a BLOBS binding, so this does not demonstrate member media integration.
+
+Run from packages/pds after the offline build with pnpm exec vitest run test/{isolation-evidence,transfer-evidence,migration,member-routing,member-grants,member-streams}.test.ts in Bash. All 61 tests passed. Default test slots were reused by other suites during an initial combined run. The evidence tests now allocate dedicated Durable Object IDs without changing existing slot assignments.
+
+## Offline repair of inactive import retries
+
+The transfer test now requires the previous repository to survive a truncated archive, a missing record block and an unrelated DID. Read the incoming tree from its own block map before changing storage. Replace blocks, collection names, blob references and the root in one synchronous Durable Object transaction. An injected index failure rolls back the writes. A subsequent complete replacement succeeds. The two local migration test files passed 33 tests. Hosted resource limits for large archives remain unmeasured.
+
+## Offline verification of migration media
+
+The imported reference index is now scanned by distinct CID, independent of upload metadata. The Worker streams each public object through a digest and compares its raw CID. Staged, missing and mismatched objects remain outstanding. A read error stops the check. A repeated migration upload can replace mismatched bytes. A page can contain zero missing items and still carry a continuation cursor. The CLI requires a destination that reports public CID verification, including on resume. It withholds the success and switch instructions on incomplete transfers.
+
+The scan covers references indexed during import. Existing installations do not retroactively gain references omitted by an older importer. Keep a source inventory for comparison. Repository activation remains a separate lifecycle operation and does not certify completeness. The tests check local object availability, not external delivery, future retention, provider quotas or a consistent snapshot across concurrent changes. Recheck against a stable destination before switching.
+
+## Independent review of the transfer repairs · 2026-12-26 UTC
+
+Reviewed `04d8eef`, `a281a4f`, `04a3d07` and `b0c1645` on `claude/den-transfer-review`, on top of `185549d`. The four commits keep their IDs. The earlier sections stay as written, so the two original observations remain in history.
+
+**Repository replacement (`04a3d07`): sound.** The archive is read from its own blocks, every block hash is checked, and a full walk finds a missing block before storage changes. The account check compares the DID in the archive's commit. It does not verify the commit signature, and the authenticated owner is the only caller. An active repository is refused before the archive is parsed and again inside the storage transaction. Blocks, head, revision, collection names and media references change in one synchronous transaction. The cached repository is dropped only after it commits. Imports, activation, deactivation and resets run one at a time on the account's write queue. Reads are not queued. They ran while an archive was parsed and saw the whole earlier or the whole later repository. A reset stays a separate operation.
+
+One low-severity defect: the staging store copied the parsed block index, and the insert loop parsed every CID again. On a synthetic 22 MiB archive (60,000 records, 76,108 blocks) under Node this cost about 0.8 s of the 2.9 s spent before the first SQL write, and a second index of about 3 MiB. `e44aa8a` removes both.
+
+Memory during an import is the archive itself, a block index of about 11 MiB per 76,000 blocks, and one decoded record at a time. Block bytes are views into the archive, not copies. The local runtime refused an RPC argument of 33 MiB and accepted 31 MiB ([limit](https://developers.cloudflare.com/workers/runtime-apis/rpc/#limitations)), so the handler's 100 MB check cannot be reached. An archive between the two fails with a server error instead of a size message. Not changed here.
+
+**Media verification (`b0c1645`): sound at its core, with four defects.** Only the destination's own public object with the referenced content counts. Staged, missing, deleted, wrong and unreadable objects stay outstanding, and a read error fails the request.
+
+| Defect | Severity | Correction |
+| --- | --- | --- |
+| `pds migrate` found an older Worker only after a reset or an import had changed the destination | Medium | `30b93de` asks first, with a request that reads no media |
+| A repository imported by an earlier version has no index entries for images named by content ID alone (records from before 2023), so verification could pass with those images missing | Medium | `846779f` completes the index once, on the first status or media check, and records that it did |
+| `pds activate` ended with "All set!" and status 0 after the owner or `--yes` overrode a failed media check | Low | `1acc46f` lists the missing count, closes as activated with failed checks and exits 1 |
+| `pds status` ended with "All checks passed with warnings." and status 0 for an active account with missing media | Low | `005c4dc` fails that check |
+
+**Evidence.** [The review tests](../../packages/pds/test/transfer-review.test.ts) use dedicated member IDs and a second bucket for destination media, so a source copy cannot stand in for a transferred one. They deliver media through the production upload handler and read through the production status and missing-media handlers. Twenty files span two pages, with an empty first page that still carries a cursor. Thirteen deliberate breakages of the guarantees (no hash comparison, no transaction, no page limit, no replacement on retry, no legacy references, kept blocks, kept collections, kept references, borrowed blocks, no DID check, no activation check at all, none in storage, stale cache) each failed at least one test. Removing only the early activation check failed none, because the storage transaction repeats it. The earlier evidence tests kept media in one shared bucket, as their section says.
+
+**Existing installations.** No manual recovery step for an inactive destination: deploy the Worker, run `pds status`, then `pds migrate` if media is missing. An account that was activated with such images missing now reports them. No Den command copies media into an active account, so keep the previous server and the original media. If the Worker is rolled back to an earlier revision and a repository is imported with it, the index is not completed again after the next update. Reset and import again in that case.
+
+**Activation.** The server's activation stays unconditional. It is a lifecycle operation that other clients call, and a media read on every activation would block an account whose source lost a file. The checks belong in the CLI: `pds activate` asks, defaults to no, and no longer reports a finished migration after an override. `pds dashboard` and a direct API call activate without any check. That is an owner decision, not changed here.
+
+**Not changed, for a later decision.** An invalid archive answers with a server error, not `InvalidRepo`, because the handler matches older message texts. `com.atproto.sync.getRepo` streams an inactive repository without the write queue, so an export that overlaps a replacement can mix both. `importedBlobs` still counts upload records, and a third-party client that compares counts or stops at an empty page can be misled. A file the source no longer has keeps the migration incomplete until the owner overrides the check. `checkAccountStatus` walks the repository on every call and answers with an empty status after any error.
+
+**Needs hosted measurement.** CPU time, memory and transaction length for an archive near the RPC limit. Time and storage reads for media verification: each request reads up to 16 whole files, `pds migrate` scans all media up to four times a run, and `pds status` and `pds activate` once each. Behaviour under real storage failures. A full transfer with an identity switch.
+
+The proposed revision is 65 commits ahead of CIRRUS PDS 0.20.2 at `758b7bd8b8df0791cbfca164e264b5eed9822e53`. Node 26.15.1 and pnpm 11.24.0 produced PDS entry SHA-256 `b9f1e1385de2045f0bb016b80e1496908570f41173ca894ec2820d55d96157e7` and OAuth provider entry SHA-256 `27b29878d7fd2fb77b474239636f4cb2486a753939a95bb8d472dceb908fa0ec` with the frozen lockfile. The offline install, workspace build, package checks, 1,085 tests, Knip and 34 end-to-end tests passed locally with outbound network access denied except loopback. The end-to-end setup runs `npm install` in a temporary folder and waits on retries without a network, so set `npm_config_offline=true` to use npm's local cache. Consumer pins and the publication hold remain unchanged.

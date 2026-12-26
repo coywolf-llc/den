@@ -3,6 +3,7 @@ import {
 	WriteOpAction,
 	BlockMap,
 	readCarWithRoot,
+	MemoryBlockstore,
 	cidForRecord,
 	type RecordCreateOp,
 	type RecordUpdateOp,
@@ -12,6 +13,7 @@ import {
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { CID, asCid, isBlobRef } from "@atproto/lex-data";
 import { now as tidNow } from "@atcute/tid";
+import { isCid } from "@atcute/lexicons/syntax";
 import { jsonToLex } from "@atproto/lex-json";
 import { SqliteRepoStorage } from "./storage";
 import { listCollectionLeaves } from "./list-records";
@@ -894,58 +896,58 @@ export class RepoEngine {
 			);
 		}
 
-		// If deactivated and repo exists, clear it first
-		if (existingRoot) {
-			await this.storage.destroy();
-			this.repo = null;
-			this.initialized = false;
-		}
-
-		// Use official @atproto/repo utilities to read and validate CAR
-		// readCarWithRoot validates single root requirement and returns BlockMap
-		const { root: rootCid, blocks } = await readCarWithRoot(carBytes);
-
-		// Import all blocks into storage using putMany (more efficient than individual putBlock)
-		const importRev = tidNow();
-		await this.storage.putMany(blocks, importRev);
-
-		// Load the repo to verify it's valid and get the actual revision
-		this.keypair = await Secp256k1Keypair.import(this.signingKey);
-		this.repo = await Repo.load(this.storage, rootCid);
-
-		// Persist the root CID in storage so getRoot() works correctly
-		await this.storage.updateRoot(rootCid, this.repo.commit.rev);
-
-		// Verify the DID matches to prevent incorrect migrations
-		if (this.repo.did !== this.did) {
-			// Clean up imported blocks
-			await this.storage.destroy();
-			throw new Error(
-				`DID mismatch: CAR file contains DID ${this.repo.did}, but expected ${this.did}`,
+		// Validate only incoming blocks. A partial transfer must never borrow
+		// a missing record from the previous repository.
+		const { root, blocks } = await readCarWithRoot(carBytes);
+		// Read the parsed blocks in place. Passing them to the constructor
+		// copies the whole index and parses every CID again.
+		const staged = new MemoryBlockstore();
+		staged.blocks = blocks;
+		const candidate = await Repo.load(staged, root);
+		if (candidate.did !== this.did)
+			throw Error(
+				"DID mismatch: CAR file contains DID " +
+					candidate.did +
+					", but expected " +
+					this.did,
 			);
+		const collections = new Set<string>();
+		const references = new Map<string, string[]>();
+		for await (const { collection, rkey, record } of candidate.walkRecords()) {
+			collections.add(collection);
+			const cids = extractBlobCids(record);
+			if (cids.length)
+				references.set(
+					"at://" + this.did + "/" + collection + "/" + rkey,
+					cids,
+				);
 		}
+		const rev = candidate.commit.rev;
+		this.storage.replaceRepository(blocks, root, rev, collections, references);
+		// Reload from durable storage on next access, never from the staging map.
+		this.repo = null;
+		this.initialized = false;
+		return { did: this.did, rev, cid: root.toString() };
+	}
 
-		this.initialized = true;
-
-		// Extract blob references and collection names from all imported records
-		const seenCollections = new Set<string>();
-		for await (const record of this.repo.walkRecords()) {
-			if (!seenCollections.has(record.collection)) {
-				seenCollections.add(record.collection);
-				this.storage.addCollection(record.collection);
-			}
-			const blobCids = extractBlobCids(record.record);
-			if (blobCids.length > 0) {
-				const uri = `at://${this.repo.did}/${record.collection}/${record.rkey}`;
-				this.storage.addRecordBlobs(uri, blobCids);
+	/**
+	 * Index the legacy image references that an import by an earlier version
+	 * left out, so media verification and status cover them. Typed references
+	 * were always indexed. Reads the stored repository once per account.
+	 */
+	async ensureBlobIndex(): Promise<void> {
+		if (this.storage.hasCurrentBlobIndex()) return;
+		const root = await this.storage.getRoot();
+		const references = new Map<string, string[]>();
+		if (root) {
+			const stored = await Repo.load(this.storage, root);
+			for await (const { collection, rkey, record } of stored.walkRecords()) {
+				const cids = extractBlobCids(record, true);
+				if (cids.length)
+					references.set(`at://${this.did}/${collection}/${rkey}`, cids);
 			}
 		}
-
-		return {
-			did: this.repo.did,
-			rev: this.repo.commit.rev,
-			cid: rootCid.toString(),
-		};
+		this.storage.completeBlobIndex(root, references);
 	}
 
 	/**
@@ -1037,7 +1039,7 @@ function serializeRecord(obj: unknown): unknown {
  * Extract blob CIDs from a record by recursively searching for blob references.
  * Blob refs have the structure: { $type: "blob", ref: CID, mimeType, size }
  */
-function extractBlobCids(obj: unknown): string[] {
+function extractBlobCids(obj: unknown, legacyOnly = false): string[] {
 	const cids: string[] = [];
 
 	function walk(value: unknown): void {
@@ -1045,7 +1047,7 @@ function extractBlobCids(obj: unknown): string[] {
 
 		// Check if this is a blob reference using @atproto/lex-data helper
 		if (isBlobRef(value)) {
-			cids.push(value.ref.toString());
+			if (!legacyOnly) cids.push(value.ref.toString());
 			return; // No need to recurse into blob ref properties
 		}
 
@@ -1054,6 +1056,17 @@ function extractBlobCids(obj: unknown): string[] {
 				walk(item);
 			}
 		} else if (typeof value === "object") {
+			// Legacy image references carry a CID string and no type tag.
+			if (
+				!("$type" in value) &&
+				"cid" in value &&
+				"mimeType" in value &&
+				typeof value.mimeType === "string" &&
+				typeof value.cid === "string" &&
+				isCid(value.cid)
+			) {
+				cids.push(value.cid);
+			}
 			// Recursively walk all properties
 			for (const key of Object.keys(value as Record<string, unknown>)) {
 				walk((value as Record<string, unknown>)[key]);

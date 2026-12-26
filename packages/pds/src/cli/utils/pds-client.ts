@@ -355,7 +355,7 @@ export class PDSClient {
 	 * List blobs that are missing (referenced but not imported)
 	 */
 	async listMissingBlobs(limit?: number, cursor?: string): Promise<BlobPage> {
-		return ok(
+		const page: BlobPage & { verification?: string } = await ok(
 			this.client.get("com.atproto.repo.listMissingBlobs", {
 				params: {
 					...(limit && { limit }),
@@ -363,6 +363,20 @@ export class PDSClient {
 				},
 			}),
 		);
+		if (page.verification !== "public-cid-v1")
+			throw Error(
+				"Update the destination Den Worker before verifying migration media.",
+			);
+		return page;
+	}
+
+	/**
+	 * Fail unless the destination reads stored media before it reports a
+	 * transfer complete. No content ID sorts after this cursor, so the
+	 * request reads no media.
+	 */
+	async requireMediaVerification(): Promise<void> {
+		await this.listMissingBlobs(1, "~");
 	}
 
 	/**

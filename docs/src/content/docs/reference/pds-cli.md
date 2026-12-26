@@ -116,6 +116,8 @@ Sets the account status to active. The PDS accepts write operations and serves t
 
 Runs pre-activation checks (handle resolution, DID document, repo completeness) and prompts before activating. `-y`/`--yes` skips the confirmation prompts.
 
+If a check fails, the command asks whether to activate anyway and defaults to no. `-y`/`--yes` activates without asking. An account activated while imported media is missing is live, but the command lists the missing count, does not report a finished migration and exits with status 1. Keep the previous server and the original media in that case.
+
 Used after migration to mark the target PDS authoritative.
 
 ## deactivate

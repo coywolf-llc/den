@@ -2,6 +2,10 @@ import { CID } from "@atproto/lex-data";
 import { BlockMap, type CommitData } from "@atproto/repo";
 import { ReadableBlockstore, type RepoStorage } from "@atproto/repo";
 
+// Raise this when the importer learns to index another reference format.
+// A lower stored value means record_blob may be missing references.
+const BLOB_INDEX_VERSION = 1;
+
 /**
  * SQLite-backed repository storage for Cloudflare Durable Objects.
  *
@@ -12,8 +16,10 @@ export class SqliteRepoStorage
 	extends ReadableBlockstore
 	implements RepoStorage
 {
-	constructor(private sql: SqlStorage) {
+	private sql: SqlStorage;
+	constructor(private durable: DurableObjectStorage) {
 		super();
+		this.sql = durable.sql;
 	}
 
 	/**
@@ -38,7 +44,8 @@ export class SqliteRepoStorage
 				rev TEXT,
 				seq INTEGER NOT NULL DEFAULT 0,
 				active INTEGER NOT NULL DEFAULT 1,
-				email TEXT
+				email TEXT,
+				blob_index INTEGER NOT NULL DEFAULT 0
 			);
 
 			-- Initialize with empty state if not exists
@@ -81,6 +88,16 @@ export class SqliteRepoStorage
 		// Migration: add email column for existing databases
 		try {
 			this.sql.exec("ALTER TABLE repo_state ADD COLUMN email TEXT");
+		} catch {
+			// Column already exists
+		}
+
+		// Migration: an import before this column existed left legacy image
+		// references out of record_blob. Zero marks that index for completion.
+		try {
+			this.sql.exec(
+				"ALTER TABLE repo_state ADD COLUMN blob_index INTEGER NOT NULL DEFAULT 0",
+			);
 		} catch {
 			// Column already exists
 		}
@@ -168,19 +185,60 @@ export class SqliteRepoStorage
 	 * Store multiple blocks at once.
 	 */
 	async putMany(blocks: BlockMap, rev: string): Promise<void> {
-		// Access BlockMap's internal map to avoid iterator issues in Workers environment
-		// BlockMap stores data in a Map<string, Uint8Array> internally as 'map' (private field)
-		const internalMap = (blocks as unknown as { map: Map<string, Uint8Array> })
-			.map;
-		if (internalMap) {
-			for (const [cidStr, bytes] of internalMap) {
-				this.sql.exec(
-					"INSERT OR REPLACE INTO blocks (cid, bytes, rev) VALUES (?, ?, ?)",
-					cidStr,
-					bytes,
-					rev,
+		this.insertBlocks(blocks, rev);
+	}
+
+	// All writes, including derived indexes, commit or roll back together.
+	replaceRepository(
+		blocks: BlockMap,
+		root: CID,
+		rev: string,
+		collections: Set<string>,
+		references: Map<string, string[]>,
+	) {
+		this.durable.transactionSync(() => {
+			if (
+				this.activeState() &&
+				this.sql
+					.exec("SELECT 1 FROM repo_state WHERE root_cid IS NOT NULL")
+					.toArray().length
+			)
+				throw Error(
+					"Repository already exists. Cannot import over existing repository.",
 				);
-			}
+			this.sql.exec("DELETE FROM blocks");
+			this.sql.exec("DELETE FROM collections");
+			this.sql.exec("DELETE FROM record_blob");
+			this.insertBlocks(blocks, rev);
+			for (const name of collections) this.addCollection(name);
+			for (const [uri, cids] of references) this.addRecordBlobs(uri, cids);
+			this.sql.exec(
+				"UPDATE repo_state SET root_cid=?,rev=?,blob_index=? WHERE id=1",
+				root.toString(),
+				rev,
+				BLOB_INDEX_VERSION,
+			);
+		});
+	}
+
+	private insertBlocks(blocks: BlockMap, rev: string) {
+		// BlockMap keys its internal map by CID string. Its own iterator parses
+		// every key into a CID, only to be turned back into the same string.
+		const keyed = (blocks as unknown as { map?: Map<string, Uint8Array> }).map;
+		const rows =
+			keyed instanceof Map
+				? keyed
+				: Array.from(
+						blocks,
+						([cid, bytes]) => [cid.toString(), bytes] as const,
+					);
+		for (const [cid, bytes] of rows) {
+			this.sql.exec(
+				"INSERT OR REPLACE INTO blocks (cid, bytes, rev) VALUES (?, ?, ?)",
+				cid,
+				bytes,
+				rev,
+			);
 		}
 	}
 
@@ -368,6 +426,40 @@ export class SqliteRepoStorage
 	}
 
 	/**
+	 * Whether record_blob holds every reference format the importer reads.
+	 */
+	hasCurrentBlobIndex(): boolean {
+		const rows = this.sql
+			.exec("SELECT blob_index FROM repo_state WHERE id = 1")
+			.toArray();
+		return ((rows[0]?.blob_index as number) ?? 0) >= BLOB_INDEX_VERSION;
+	}
+
+	/**
+	 * Add the references an earlier importer left out and mark the index
+	 * current, together. Changes nothing and returns false if the repository
+	 * is no longer the one the references were read from.
+	 */
+	completeBlobIndex(
+		root: CID | null,
+		references: Map<string, string[]>,
+	): boolean {
+		return this.durable.transactionSync(() => {
+			const rows = this.sql
+				.exec("SELECT root_cid FROM repo_state WHERE id = 1")
+				.toArray();
+			const stored = (rows[0]?.root_cid as string | null) ?? null;
+			if (stored !== (root?.toString() ?? null)) return false;
+			for (const [uri, cids] of references) this.addRecordBlobs(uri, cids);
+			this.sql.exec(
+				"UPDATE repo_state SET blob_index = ? WHERE id = 1",
+				BLOB_INDEX_VERSION,
+			);
+			return true;
+		});
+	}
+
+	/**
 	 * Check if any record references a blob CID.
 	 */
 	isBlobReferenced(cid: string): boolean {
@@ -408,31 +500,21 @@ export class SqliteRepoStorage
 	}
 
 	/**
-	 * List blobs that are referenced but not yet imported.
+	 * List one reference per CID, even if an upload was previously tracked.
+	 * The Worker checks the public object outside the Durable Object.
 	 */
-	listMissingBlobs(
-		limit: number = 500,
+	listReferencedBlobs(
+		limit: number,
 		cursor?: string,
 	): { blobs: Array<{ cid: string; recordUri: string }>; cursor?: string } {
 		const blobs: Array<{ cid: string; recordUri: string }> = [];
-
-		// Get blobs referenced but not in imported_blobs
-		const query = cursor
-			? `SELECT rb.blobCid, rb.recordUri FROM record_blob rb
-				 LEFT JOIN imported_blobs ib ON rb.blobCid = ib.cid
-				 WHERE ib.cid IS NULL AND rb.blobCid > ?
-				 ORDER BY rb.blobCid
-				 LIMIT ?`
-			: `SELECT rb.blobCid, rb.recordUri FROM record_blob rb
-				 LEFT JOIN imported_blobs ib ON rb.blobCid = ib.cid
-				 WHERE ib.cid IS NULL
-				 ORDER BY rb.blobCid
-				 LIMIT ?`;
-
-		const rows = cursor
-			? this.sql.exec(query, cursor, limit + 1).toArray()
-			: this.sql.exec(query, limit + 1).toArray();
-
+		const rows = this.sql
+			.exec(
+				"SELECT blobCid,MIN(recordUri) AS recordUri FROM record_blob WHERE blobCid > ? GROUP BY blobCid ORDER BY blobCid LIMIT ?",
+				cursor ?? "",
+				limit + 1,
+			)
+			.toArray();
 		for (const row of rows.slice(0, limit)) {
 			blobs.push({
 				cid: row.blobCid as string,

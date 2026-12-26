@@ -10,8 +10,14 @@ const DID = "did:plc:abc123";
 
 const pds = vi.hoisted(() => ({
 	missing: [] as string[],
+	active: false,
 	recordsPerBlob: 1,
 	uploadBlob: vi.fn(),
+	// False models a destination Worker from before public media verification.
+	verifiesMedia: true,
+	repoBlocks: 1000,
+	importRepo: vi.fn(),
+	resetMigration: vi.fn(),
 }));
 
 vi.mock("@clack/prompts", () => ({
@@ -57,11 +63,11 @@ vi.mock("../../src/cli/utils/pds-client.js", () => ({
 		async getAccountStatus() {
 			return {
 				activated: true,
-				active: false,
+				active: pds.active,
 				validDid: true,
 				repoCommit: "bafyrepo",
 				repoRev: "3krev",
-				repoBlocks: 1000,
+				repoBlocks: pds.repoBlocks,
 				indexedRecords: 500,
 				expectedBlobs: 294,
 				importedBlobs: 815,
@@ -78,6 +84,22 @@ vi.mock("../../src/cli/utils/pds-client.js", () => ({
 		}
 		async getPreferences() {
 			return [];
+		}
+		async requireMediaVerification() {
+			if (!pds.verifiesMedia)
+				throw new Error(
+					"Update the destination Den Worker before verifying migration media.",
+				);
+		}
+		async getRepo() {
+			return new Uint8Array([1]);
+		}
+		async importRepo(...args: unknown[]) {
+			await pds.importRepo(...args);
+		}
+		async resetMigration(...args: unknown[]) {
+			await pds.resetMigration(...args);
+			return { blocksDeleted: 0, blobsCleared: 0 };
 		}
 		async listMissingBlobs() {
 			return {
@@ -106,6 +128,9 @@ describe("pds migrate", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		pds.recordsPerBlob = 1;
+		pds.active = false;
+		pds.verifiesMedia = true;
+		pds.repoBlocks = 1000;
 		originalCwd = process.cwd();
 		tempDir = mkdtempSync(join(tmpdir(), "migrate-test-"));
 		writeFileSync(
@@ -144,12 +169,21 @@ describe("pds migrate", () => {
 	it("reports the migrated blobs still missing after a failed transfer", async () => {
 		pds.missing = ["bafy1", "bafy2", "bafy3"];
 		pds.uploadBlob.mockRejectedValueOnce(new Error("upload failed"));
+		const previous = process.exitCode;
+		try {
+			await runCommand(migrateCommand, { rawArgs: [] });
 
-		await runCommand(migrateCommand, { rawArgs: [] });
-
-		expect(p.log.warn).toHaveBeenCalledWith(
-			"Migration partially complete. 1 images remaining.",
-		);
+			expect(p.log.warn).toHaveBeenCalledWith(
+				"Migration partially complete. 1 images remaining.",
+			);
+			expect(process.exitCode).toBe(1);
+			expect(p.log.success).not.toHaveBeenCalledWith("All packed and moved!");
+			expect(p.outro).toHaveBeenCalledWith(
+				expect.stringContaining("Keep the source"),
+			);
+		} finally {
+			process.exitCode = previous;
+		}
 	});
 
 	it("transfers a blob shared by several records once", async () => {
@@ -159,6 +193,62 @@ describe("pds migrate", () => {
 		await runCommand(migrateCommand, { rawArgs: [] });
 
 		expect(pds.uploadBlob).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not certify an active account with unavailable imported media", async () => {
+		const previous = process.exitCode;
+		try {
+			pds.active = true;
+			pds.missing = ["bafy1"];
+			await runCommand(migrateCommand, { rawArgs: [] });
+			expect(process.exitCode).toBe(1);
+			expect(p.log.warn).toHaveBeenCalledWith(
+				expect.stringContaining("unavailable media"),
+			);
+			expect(pds.uploadBlob).not.toHaveBeenCalled();
+		} finally {
+			process.exitCode = previous;
+		}
+	});
+	// An older destination Worker lists upload records, not readable media. The
+	// command must find that out before it resets or imports anything there.
+	for (const [flow, rawArgs, repoBlocks] of [
+		["a first import", [], 0],
+		["a clean reset", ["--clean"], 1000],
+	] as const) {
+		it(`leaves an older destination unchanged before ${flow}`, async () => {
+			pds.verifiesMedia = false;
+			pds.repoBlocks = repoBlocks;
+			pds.missing = [];
+			const exit = vi.spyOn(process, "exit").mockImplementation((code) => {
+				throw new Error("exit " + code);
+			});
+			try {
+				await expect(
+					runCommand(migrateCommand, { rawArgs: [...rawArgs] }),
+				).rejects.toThrow("exit 1");
+			} finally {
+				exit.mockRestore();
+			}
+			expect(p.log.error).toHaveBeenCalledWith(
+				expect.stringContaining("Update the destination Den Worker"),
+			);
+			expect(pds.resetMigration).not.toHaveBeenCalled();
+			expect(pds.importRepo).not.toHaveBeenCalled();
+			expect(pds.uploadBlob).not.toHaveBeenCalled();
+			expect(p.password).not.toHaveBeenCalled();
+			expect(p.log.success).not.toHaveBeenCalled();
+		});
+	}
+
+	it("imports into a destination that verifies media", async () => {
+		pds.repoBlocks = 0;
+		pds.missing = [];
+
+		await runCommand(migrateCommand, { rawArgs: [] });
+
+		expect(pds.importRepo).toHaveBeenCalledTimes(1);
+		expect(p.log.success).toHaveBeenCalledWith("All packed and moved!");
 	});
 
 	it("has nothing to do when no migrated blobs are missing", async () => {

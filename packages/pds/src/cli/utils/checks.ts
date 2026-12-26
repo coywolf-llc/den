@@ -10,6 +10,8 @@ export interface CheckResult {
 	ok: boolean;
 	message: string;
 	detail?: string;
+	/** Imported media that the destination could not serve, when counted. */
+	missingBlobs?: number;
 }
 
 /**
@@ -187,8 +189,7 @@ export async function checkDidResolution(
 }
 
 /**
- * Count the blobs that imported records reference but that have not been
- * uploaded.
+ * Count distinct imported references whose public bytes are absent or incorrect.
  */
 export async function countMissingBlobs(client: PDSClient): Promise<number> {
 	const missing = new Set<string>();
@@ -220,6 +221,7 @@ export function checkBlobsImported(
 			ok: false,
 			message: `${missingBlobs} of ${status.expectedBlobs} migrated blobs missing`,
 			detail: "Run 'pds migrate' to import missing blobs before activating",
+			missingBlobs,
 		};
 	}
 	return {
