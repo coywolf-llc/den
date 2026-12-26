@@ -166,6 +166,21 @@ export const migrateCommand = defineCommand({
 
 		spinner.stop("Account status retrieved");
 
+		// An older destination cannot verify stored media. Stop before a reset
+		// or an import changes it.
+		try {
+			await targetClient.requireMediaVerification();
+		} catch (err) {
+			p.log.error(
+				err instanceof Error
+					? err.message
+					: "Could not check media verification",
+			);
+			p.log.info("Nothing was changed on the destination.");
+			p.outro("Migration cancelled.");
+			process.exit(1);
+		}
+
 		if (args.clean) {
 			if (status.active) {
 				p.log.error("Cannot reset: account is active");

@@ -371,6 +371,15 @@ export class PDSClient {
 	}
 
 	/**
+	 * Fail unless the destination reads stored media before it reports a
+	 * transfer complete. No content ID sorts after this cursor, so the
+	 * request reads no media.
+	 */
+	async requireMediaVerification(): Promise<void> {
+		await this.listMissingBlobs(1, "~");
+	}
+
+	/**
 	 * Upload a blob
 	 */
 	async uploadBlob(bytes: Uint8Array, mimeType: string): Promise<BlobRef> {

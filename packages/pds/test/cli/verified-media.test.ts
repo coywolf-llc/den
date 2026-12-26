@@ -27,3 +27,24 @@ it("reads beyond an empty verified page and counts shared images once", async ()
 	).toBe(1);
 	expect(pages).toHaveLength(0);
 });
+it("asks whether the destination verifies media without reading any", async () => {
+	const seen: URL[] = [];
+	let verification: string | undefined;
+	vi.stubGlobal("fetch", async (url: URL) => {
+		seen.push(url);
+		return Response.json({ blobs: [], verification });
+	});
+	const client = new PDSClient("https://destination.test");
+	await expect(client.requireMediaVerification()).rejects.toThrow(
+		/Update the destination/,
+	);
+	verification = "public-cid-v1";
+	await expect(client.requireMediaVerification()).resolves.toBeUndefined();
+	expect(seen).toHaveLength(2);
+	for (const url of seen) {
+		expect(url.pathname).toBe("/xrpc/com.atproto.repo.listMissingBlobs");
+		// Content IDs are base32 or base58, so none sorts after a tilde.
+		expect(url.searchParams.get("cursor")).toBe("~");
+		expect(url.searchParams.get("limit")).toBe("1");
+	}
+});
