@@ -187,8 +187,7 @@ export async function checkDidResolution(
 }
 
 /**
- * Count the blobs that imported records reference but that have not been
- * uploaded.
+ * Count distinct imported references whose public bytes are absent or incorrect.
  */
 export async function countMissingBlobs(client: PDSClient): Promise<number> {
 	const missing = new Set<string>();

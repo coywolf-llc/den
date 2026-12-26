@@ -235,11 +235,11 @@ export class RepoFacet extends RpcTarget {
 		return this.storage.countImportedBlobs();
 	}
 
-	listMissingBlobs(
-		limit?: number,
+	listReferencedBlobs(
+		limit: number,
 		cursor?: string,
 	): { blobs: Array<{ cid: string; recordUri: string }>; cursor?: string } {
-		return this.storage.listMissingBlobs(limit, cursor);
+		return this.storage.listReferencedBlobs(limit, cursor);
 	}
 
 	/**

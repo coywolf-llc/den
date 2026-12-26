@@ -1,3 +1,6 @@
+import { Hono } from "hono";
+import type { AuthedAppEnv } from "../src/types";
+import { listMissingBlobs } from "../src/xrpc/repo";
 import { blocksToCarFile, readCarWithRoot } from "@atproto/repo";
 import { it, expect } from "vitest";
 import { env, runInDurableObject } from "./helpers";
@@ -7,7 +10,7 @@ import {
 	destination,
 } from "./fixtures/pds-worker/members";
 import { memberObjectId, type MemberEnv } from "../src/index";
-import { BlobStore } from "../src/repo/blobs";
+import { BlobStore, verifyBlobPage } from "../src/repo/blobs";
 
 function object(row: MemberEnv) {
 	return row.ACCOUNT.get(memberObjectId(row, row.MEMBER.id));
@@ -63,6 +66,29 @@ it("transfers repository records into a different object, then accounts for its 
 	expect(archive.status).toBe(200);
 	const car = new Uint8Array(await archive.arrayBuffer());
 	const head = await from.getStatus();
+	// Exercise the production XRPC handler with the local destination object
+	// and a synthetic bucket. The migration suite tests authentication separately.
+	const app = new Hono<AuthedAppEnv>();
+	app.get("/xrpc/com.atproto.repo.listMissingBlobs", (c) =>
+		listMissingBlobs(c, b),
+	);
+	const missing = async () => {
+		const response = await app.request(
+			"/xrpc/com.atproto.repo.listMissingBlobs",
+			{},
+			{ ...env, DID: target.DID },
+		);
+		expect(response.status).toBe(200);
+		const page = await response.json<{
+			verification: string;
+			blobs: { cid: string; recordUri: string }[];
+		}>();
+		expect(page.verification).toBe("public-cid-v1");
+		expect(page.blobs).toEqual(
+			(await verifyBlobPage(store, await to.listReferencedBlobs(16))).blobs,
+		);
+		return page.blobs;
+	};
 	// Simulate empty destination storage in the shared local bucket.
 	await env.BLOBS!.delete([
 		source.DID + "/" + cid,
@@ -82,14 +108,12 @@ it("transfers repository records into a different object, then accounts for its 
 			await from.listRecords(name, { limit: 10 }),
 		);
 	}
-	expect((await to.listMissingBlobs()).blobs).toEqual([
-		{ cid, recordUri: first.uri },
-	]);
+	expect(await missing()).toEqual([{ cid, recordUri: first.uri }]);
 	expect(await store.getBlob(cid)).toBeNull();
 	// Probe whether activation itself certifies media completeness.
 	await to.activateAccount();
 	expect(await to.getActive()).toBe(true);
-	expect((await to.listMissingBlobs()).blobs).toHaveLength(1);
+	expect(await missing()).toHaveLength(1);
 	await to.deactivateAccount();
 	const received = await store.putBlob(bytes, "image/png");
 	expect(received).toEqual(image);
@@ -97,13 +121,21 @@ it("transfers repository records into a different object, then accounts for its 
 		true,
 	);
 	// Simulate an interruption between metadata tracking and promotion.
-	expect((await to.listMissingBlobs()).blobs).toEqual([]);
+	expect(await missing()).toEqual([{ cid, recordUri: first.uri }]);
 	expect(await store.getBlob(cid)).toBeNull();
 	await store.promoteBlob(cid);
-	expect((await to.listMissingBlobs()).blobs).toEqual([]);
+	expect(await missing()).toEqual([]);
 	expect(
 		new Uint8Array(await (await store.getBlob(cid))!.arrayBuffer()),
 	).toEqual(img);
+	await env.BLOBS!.put(source.DID + "/" + cid, new Uint8Array(img.length));
+	expect(await missing()).toEqual([{ cid, recordUri: first.uri }]);
+	await store.promoteBlob(cid, true);
+	expect(await missing()).toEqual([]);
+	await env.BLOBS!.delete(source.DID + "/" + cid);
+	expect(await missing()).toEqual([{ cid, recordUri: first.uri }]);
+	await store.promoteBlob(cid, true);
+	expect(await missing()).toEqual([]);
 	await to.activateAccount();
 	expect(await to.getActive()).toBe(true);
 	await expect(Promise.resolve(to.importRepo(car))).rejects.toThrow(/exists/);
@@ -198,4 +230,53 @@ it("preserves the last complete import across interrupted retries on an inactive
 	await to.importRepo(replacement);
 	expect(await to.countRecords()).toBe(2);
 	expect(await to.getStatus()).toEqual(await from.getStatus());
+});
+
+it("fails verification on a storage read error instead of reporting success", async () => {
+	const store = new BlobStore(env.BLOBS!, source.DID);
+	store.getBlob = async () => {
+		throw Error("Read interrupted");
+	};
+	await expect(
+		verifyBlobPage(store, {
+			blobs: [{ cid: "fixture", recordUri: "fixture" }],
+		}),
+	).rejects.toThrow("Read interrupted");
+});
+
+it("checks legacy image references and continues past a readable first page", async () => {
+	const row = slots(env).map(evidenceMember)[5]!;
+	const a = object(row);
+	using from = await a.repo();
+	using to = await object(destination(row)).repo();
+	const store = new BlobStore(env.BLOBS!, row.DID);
+	const ids = await Promise.all(
+		[1, 2].map(
+			async (i) =>
+				(await store.putBlob(new Uint8Array([i]), "image/png")).ref.$link,
+		),
+	);
+	ids.sort();
+	const legacy = ids.map((cid) => ({ cid, mimeType: "image/png" }));
+	for (const id of ["a", "b"])
+		await from.createRecord("example.fixture.images", id, { images: legacy });
+	const response = await a.fetch(
+		"https://grants.test/xrpc/com.atproto.sync.getRepo",
+	);
+	await to.deactivateAccount();
+	await to.importRepo(new Uint8Array(await response.arrayBuffer()));
+	expect(await to.countExpectedBlobs()).toBe(2);
+	await store.promoteBlob(ids[0]!);
+	const page = await verifyBlobPage(store, await to.listReferencedBlobs(1));
+	expect(page.blobs).toEqual([]);
+	expect(page.cursor).toBe(ids[0]);
+	const next = await verifyBlobPage(
+		store,
+		await to.listReferencedBlobs(1, page.cursor),
+	);
+	expect(next.blobs.map((b) => b.cid)).toEqual([ids[1]]);
+	expect(next.cursor).toBeUndefined();
+	expect(
+		(await verifyBlobPage(undefined, await to.listReferencedBlobs(2))).blobs,
+	).toHaveLength(2);
 });

@@ -267,7 +267,9 @@ export const statusCommand = defineCommand({
 				console.log(`  ${WARN} ${blobCheck.message}`);
 				hasWarnings = true;
 			}
-			console.log(`  ${INFO} ${status.importedBlobs} blobs stored in total`);
+			console.log(
+				`  ${INFO} ${status.importedBlobs} blob uploads tracked in total`,
+			);
 			console.log();
 		}
 

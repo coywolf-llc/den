@@ -13,6 +13,7 @@ import {
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { CID, asCid, isBlobRef } from "@atproto/lex-data";
 import { now as tidNow } from "@atcute/tid";
+import { isCid } from "@atcute/lexicons/syntax";
 import { jsonToLex } from "@atproto/lex-json";
 import { SqliteRepoStorage } from "./storage";
 import { listCollectionLeaves } from "./list-records";
@@ -1031,6 +1032,17 @@ function extractBlobCids(obj: unknown): string[] {
 				walk(item);
 			}
 		} else if (typeof value === "object") {
+			// Legacy image references carry a CID string and no type tag.
+			if (
+				!("$type" in value) &&
+				"cid" in value &&
+				"mimeType" in value &&
+				typeof value.mimeType === "string" &&
+				typeof value.cid === "string" &&
+				isCid(value.cid)
+			) {
+				cids.push(value.cid);
+			}
 			// Recursively walk all properties
 			for (const key of Object.keys(value as Record<string, unknown>)) {
 				walk((value as Record<string, unknown>)[key]);

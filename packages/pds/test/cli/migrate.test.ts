@@ -10,6 +10,7 @@ const DID = "did:plc:abc123";
 
 const pds = vi.hoisted(() => ({
 	missing: [] as string[],
+	active: false,
 	recordsPerBlob: 1,
 	uploadBlob: vi.fn(),
 }));
@@ -57,7 +58,7 @@ vi.mock("../../src/cli/utils/pds-client.js", () => ({
 		async getAccountStatus() {
 			return {
 				activated: true,
-				active: false,
+				active: pds.active,
 				validDid: true,
 				repoCommit: "bafyrepo",
 				repoRev: "3krev",
@@ -106,6 +107,7 @@ describe("pds migrate", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		pds.recordsPerBlob = 1;
+		pds.active = false;
 		originalCwd = process.cwd();
 		tempDir = mkdtempSync(join(tmpdir(), "migrate-test-"));
 		writeFileSync(
@@ -144,12 +146,21 @@ describe("pds migrate", () => {
 	it("reports the migrated blobs still missing after a failed transfer", async () => {
 		pds.missing = ["bafy1", "bafy2", "bafy3"];
 		pds.uploadBlob.mockRejectedValueOnce(new Error("upload failed"));
+		const previous = process.exitCode;
+		try {
+			await runCommand(migrateCommand, { rawArgs: [] });
 
-		await runCommand(migrateCommand, { rawArgs: [] });
-
-		expect(p.log.warn).toHaveBeenCalledWith(
-			"Migration partially complete. 1 images remaining.",
-		);
+			expect(p.log.warn).toHaveBeenCalledWith(
+				"Migration partially complete. 1 images remaining.",
+			);
+			expect(process.exitCode).toBe(1);
+			expect(p.log.success).not.toHaveBeenCalledWith("All packed and moved!");
+			expect(p.outro).toHaveBeenCalledWith(
+				expect.stringContaining("Keep the source"),
+			);
+		} finally {
+			process.exitCode = previous;
+		}
 	});
 
 	it("transfers a blob shared by several records once", async () => {
@@ -161,6 +172,21 @@ describe("pds migrate", () => {
 		expect(pds.uploadBlob).toHaveBeenCalledTimes(2);
 	});
 
+	it("does not certify an active account with unavailable imported media", async () => {
+		const previous = process.exitCode;
+		try {
+			pds.active = true;
+			pds.missing = ["bafy1"];
+			await runCommand(migrateCommand, { rawArgs: [] });
+			expect(process.exitCode).toBe(1);
+			expect(p.log.warn).toHaveBeenCalledWith(
+				expect.stringContaining("unavailable media"),
+			);
+			expect(pds.uploadBlob).not.toHaveBeenCalled();
+		} finally {
+			process.exitCode = previous;
+		}
+	});
 	it("has nothing to do when no migrated blobs are missing", async () => {
 		pds.missing = [];
 

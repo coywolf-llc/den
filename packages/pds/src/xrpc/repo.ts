@@ -10,7 +10,11 @@ import {
 	type ValidationStatus,
 } from "../validation.js";
 import { detectContentType } from "../format.js";
-import { BlobStore, extractJsonBlobCids } from "../repo/blobs.js";
+import {
+	BlobStore,
+	verifyBlobPage,
+	extractJsonBlobCids,
+} from "../repo/blobs.js";
 import { buildScopeChecker, requireScope } from "../middleware/auth.js";
 import { pokeRelaysIfUnheard } from "../relay.js";
 import { promoteUploadedSpaceBlob } from "../spaces.js";
@@ -822,7 +826,8 @@ export async function uploadBlob(
 		.repo()
 		.trackBlob(blobRef.ref.$link, blobRef.size, blobRef.mimeType);
 	if (referenced) {
-		await blobStore.promoteBlob(blobRef.ref.$link);
+		// A retry must also repair incorrect bytes already present at the serving key.
+		await blobStore.promoteBlob(blobRef.ref.$link, true);
 	}
 	// Likewise for space repos imported during migration, whose records
 	// already reference the blob.
@@ -923,14 +928,16 @@ export async function listMissingBlobs(
 	c: Context<AuthedAppEnv>,
 	accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<Response> {
-	const limitStr = c.req.query("limit");
-	const cursor = c.req.query("cursor");
-
-	const limit = limitStr ? Math.min(Number.parseInt(limitStr, 10), 500) : 500;
-
-	const result = await accountDO
+	const requested = Number(c.req.query("limit") ?? 500);
+	if (!Number.isSafeInteger(requested) || requested < 1)
+		return c.json({ error: "InvalidRequest", message: "Invalid limit" }, 400);
+	// Bound public reads per request. Empty pages can still have a cursor.
+	const refs = await accountDO
 		.repo()
-		.listMissingBlobs(limit, cursor || undefined);
-
-	return c.json(result);
+		.listReferencedBlobs(
+			Math.min(requested, 16),
+			c.req.query("cursor") || undefined,
+		);
+	const store = c.env.BLOBS ? new BlobStore(c.env.BLOBS, c.env.DID) : undefined;
+	return c.json(await verifyBlobPage(store, refs));
 }

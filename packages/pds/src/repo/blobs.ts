@@ -1,5 +1,6 @@
 import {
 	create as createCid,
+	fromDigest,
 	CODEC_RAW,
 	toString as cidToString,
 } from "@atcute/cid";
@@ -115,14 +116,18 @@ export class BlobStore {
 	/**
 	 * Promote a staged blob to a destination key with a streaming copy.
 	 *
-	 * Idempotent: returns early when the destination already exists, so
+	 * Unless explicitly replacing a migrated object, skip an existing key so
 	 * concurrent writes referencing the same staged blob are safe. A CID
 	 * that is neither staged nor at the destination is skipped — records
 	 * may reference blobs from before this layout existed, and reference
 	 * checking is not this method's job.
 	 */
-	private async promoteTo(cid: string, destKey: string): Promise<void> {
-		if (await this.r2.head(destKey)) return;
+	private async promoteTo(
+		cid: string,
+		destKey: string,
+		replace = false,
+	): Promise<void> {
+		if (!replace && (await this.r2.head(destKey))) return;
 
 		const staged = await this.r2.get(stagedBlobKey(this.did, cid));
 		if (!staged) return;
@@ -135,8 +140,8 @@ export class BlobStore {
 	/**
 	 * Promote a staged blob to the public serving key.
 	 */
-	async promoteBlob(cid: string): Promise<void> {
-		await this.promoteTo(cid, publicBlobKey(this.did, cid));
+	async promoteBlob(cid: string, replace = false): Promise<void> {
+		await this.promoteTo(cid, publicBlobKey(this.did, cid), replace);
 	}
 
 	/**
@@ -160,4 +165,28 @@ export class BlobStore {
 		const head = await this.r2.head(publicBlobKey(this.did, cid));
 		return head !== null;
 	}
+}
+
+// A tracking row can precede promotion or outlive the object. Read the
+// serving key, streaming one body at a time so videos need no full buffer.
+export async function verifyBlobPage(
+	store: BlobStore | undefined,
+	page: { blobs: { cid: string; recordUri: string }[]; cursor?: string },
+) {
+	const blobs = [];
+	for (const ref of page.blobs) {
+		const object = await store?.getBlob(ref.cid);
+		if (!object) {
+			blobs.push(ref);
+			continue;
+		}
+		const stream = new crypto.DigestStream("SHA-256");
+		const [, digest] = await Promise.all([
+			object.body.pipeTo(stream),
+			stream.digest,
+		]);
+		const actual = cidToString(fromDigest(CODEC_RAW, new Uint8Array(digest)));
+		if (actual !== ref.cid) blobs.push(ref);
+	}
+	return { blobs, cursor: page.cursor, verification: "public-cid-v1" };
 }

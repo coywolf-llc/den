@@ -355,7 +355,7 @@ export class PDSClient {
 	 * List blobs that are missing (referenced but not imported)
 	 */
 	async listMissingBlobs(limit?: number, cursor?: string): Promise<BlobPage> {
-		return ok(
+		const page: BlobPage & { verification?: string } = await ok(
 			this.client.get("com.atproto.repo.listMissingBlobs", {
 				params: {
 					...(limit && { limit }),
@@ -363,6 +363,11 @@ export class PDSClient {
 				},
 			}),
 		);
+		if (page.verification !== "public-cid-v1")
+			throw Error(
+				"Update the destination Den Worker before verifying migration media.",
+			);
+		return page;
 	}
 
 	/**

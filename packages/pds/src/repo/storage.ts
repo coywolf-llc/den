@@ -440,31 +440,21 @@ export class SqliteRepoStorage
 	}
 
 	/**
-	 * List blobs that are referenced but not yet imported.
+	 * List one reference per CID, even if an upload was previously tracked.
+	 * The Worker checks the public object outside the Durable Object.
 	 */
-	listMissingBlobs(
-		limit: number = 500,
+	listReferencedBlobs(
+		limit: number,
 		cursor?: string,
 	): { blobs: Array<{ cid: string; recordUri: string }>; cursor?: string } {
 		const blobs: Array<{ cid: string; recordUri: string }> = [];
-
-		// Get blobs referenced but not in imported_blobs
-		const query = cursor
-			? `SELECT rb.blobCid, rb.recordUri FROM record_blob rb
-				 LEFT JOIN imported_blobs ib ON rb.blobCid = ib.cid
-				 WHERE ib.cid IS NULL AND rb.blobCid > ?
-				 ORDER BY rb.blobCid
-				 LIMIT ?`
-			: `SELECT rb.blobCid, rb.recordUri FROM record_blob rb
-				 LEFT JOIN imported_blobs ib ON rb.blobCid = ib.cid
-				 WHERE ib.cid IS NULL
-				 ORDER BY rb.blobCid
-				 LIMIT ?`;
-
-		const rows = cursor
-			? this.sql.exec(query, cursor, limit + 1).toArray()
-			: this.sql.exec(query, limit + 1).toArray();
-
+		const rows = this.sql
+			.exec(
+				"SELECT blobCid,MIN(recordUri) AS recordUri FROM record_blob WHERE blobCid > ? GROUP BY blobCid ORDER BY blobCid LIMIT ?",
+				cursor ?? "",
+				limit + 1,
+			)
+			.toArray();
 		for (const row of rows.slice(0, limit)) {
 			blobs.push({
 				cid: row.blobCid as string,

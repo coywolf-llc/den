@@ -180,3 +180,9 @@ Run from packages/pds after the offline build with pnpm exec vitest run test/{is
 ## Offline repair of inactive import retries
 
 The transfer test now requires the previous repository to survive a truncated archive, a missing record block and an unrelated DID. Read the incoming tree from its own block map before changing storage. Replace blocks, collection names, blob references and the root in one synchronous Durable Object transaction. An injected index failure rolls back the writes. A subsequent complete replacement succeeds. The two local migration test files passed 33 tests. Hosted resource limits for large archives remain unmeasured.
+
+## Offline verification of migration media
+
+The imported reference index is now scanned by distinct CID, independent of upload metadata. The Worker streams each public object through a digest and compares its raw CID. Staged, missing and mismatched objects remain outstanding. A read error stops the check. A repeated migration upload can replace mismatched bytes. A page can contain zero missing items and still carry a continuation cursor. The CLI requires a destination that reports public CID verification, including on resume. It withholds the success and switch instructions on incomplete transfers.
+
+The scan covers references indexed during import. Existing installations do not retroactively gain references omitted by an older importer. Keep a source inventory for comparison. Repository activation remains a separate lifecycle operation and does not certify completeness. The tests check local object availability, not external delivery, future retention, provider quotas or a consistent snapshot across concurrent changes. Recheck against a stable destination before switching.
