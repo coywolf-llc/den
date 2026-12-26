@@ -3,6 +3,7 @@ import {
 	WriteOpAction,
 	BlockMap,
 	readCarWithRoot,
+	MemoryBlockstore,
 	cidForRecord,
 	type RecordCreateOp,
 	type RecordUpdateOp,
@@ -894,58 +895,34 @@ export class RepoEngine {
 			);
 		}
 
-		// If deactivated and repo exists, clear it first
-		if (existingRoot) {
-			await this.storage.destroy();
-			this.repo = null;
-			this.initialized = false;
-		}
-
-		// Use official @atproto/repo utilities to read and validate CAR
-		// readCarWithRoot validates single root requirement and returns BlockMap
-		const { root: rootCid, blocks } = await readCarWithRoot(carBytes);
-
-		// Import all blocks into storage using putMany (more efficient than individual putBlock)
-		const importRev = tidNow();
-		await this.storage.putMany(blocks, importRev);
-
-		// Load the repo to verify it's valid and get the actual revision
-		this.keypair = await Secp256k1Keypair.import(this.signingKey);
-		this.repo = await Repo.load(this.storage, rootCid);
-
-		// Persist the root CID in storage so getRoot() works correctly
-		await this.storage.updateRoot(rootCid, this.repo.commit.rev);
-
-		// Verify the DID matches to prevent incorrect migrations
-		if (this.repo.did !== this.did) {
-			// Clean up imported blocks
-			await this.storage.destroy();
-			throw new Error(
-				`DID mismatch: CAR file contains DID ${this.repo.did}, but expected ${this.did}`,
+		// Validate only incoming blocks. A partial transfer must never borrow
+		// a missing record from the previous repository.
+		const { root, blocks } = await readCarWithRoot(carBytes);
+		const candidate = await Repo.load(new MemoryBlockstore(blocks), root);
+		if (candidate.did !== this.did)
+			throw Error(
+				"DID mismatch: CAR file contains DID " +
+					candidate.did +
+					", but expected " +
+					this.did,
 			);
+		const collections = new Set<string>();
+		const references = new Map<string, string[]>();
+		for await (const { collection, rkey, record } of candidate.walkRecords()) {
+			collections.add(collection);
+			const cids = extractBlobCids(record);
+			if (cids.length)
+				references.set(
+					"at://" + this.did + "/" + collection + "/" + rkey,
+					cids,
+				);
 		}
-
-		this.initialized = true;
-
-		// Extract blob references and collection names from all imported records
-		const seenCollections = new Set<string>();
-		for await (const record of this.repo.walkRecords()) {
-			if (!seenCollections.has(record.collection)) {
-				seenCollections.add(record.collection);
-				this.storage.addCollection(record.collection);
-			}
-			const blobCids = extractBlobCids(record.record);
-			if (blobCids.length > 0) {
-				const uri = `at://${this.repo.did}/${record.collection}/${record.rkey}`;
-				this.storage.addRecordBlobs(uri, blobCids);
-			}
-		}
-
-		return {
-			did: this.repo.did,
-			rev: this.repo.commit.rev,
-			cid: rootCid.toString(),
-		};
+		const rev = candidate.commit.rev;
+		this.storage.replaceRepository(blocks, root, rev, collections, references);
+		// Reload from durable storage on next access, never from the staging map.
+		this.repo = null;
+		this.initialized = false;
+		return { did: this.did, rev, cid: root.toString() };
 	}
 
 	/**

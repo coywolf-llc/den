@@ -1,5 +1,6 @@
+import { blocksToCarFile, readCarWithRoot } from "@atproto/repo";
 import { it, expect } from "vitest";
-import { env } from "./helpers";
+import { env, runInDurableObject } from "./helpers";
 import {
 	evidenceMember,
 	slots,
@@ -109,7 +110,7 @@ it("transfers repository records into a different object, then accounts for its 
 	expect(await to.getStatus()).toEqual(head);
 });
 
-it("measures what survives an interrupted retry on an inactive target", async () => {
+it("preserves the last complete import across interrupted retries on an inactive target", async () => {
 	const source = slots(env).map(evidenceMember)[1]!,
 		target = destination(source);
 	const a = object(source);
@@ -136,9 +137,65 @@ it("measures what survives an interrupted retry on an inactive target", async ()
 		Promise.resolve(to.importRepo(car.slice(0, 8))),
 	).rejects.toThrow();
 	expect(await to.getActive()).toBe(false);
-	// Current observation, not a guarantee. Failed retry discards the prior root.
-	expect(await to.countBlocks()).toBe(0);
+	expect(await to.countBlocks()).toBe(before);
+	const saved = await from.getStatus();
+	expect(await to.getStatus()).toEqual(saved);
+	const { root, blocks } = await readCarWithRoot(car);
+	const original = await from.getRecord(post, "before");
+	const match = Array.from(blocks).find(
+		([cid]) => cid.toString() === original?.cid,
+	);
+	expect(match).toBeDefined();
+	blocks.delete(match![0]);
+	const partial = await blocksToCarFile(root, blocks);
+	await expect(Promise.resolve(to.importRepo(partial))).rejects.toThrow();
+	expect(await to.countBlocks()).toBe(before);
+	expect(await to.getStatus()).toEqual(saved);
+	expect(await to.getRecord(post, "before")).toEqual(original);
+	const foreign = object(slots(env).map(evidenceMember)[4]!);
+	using other = await foreign.repo();
+	await other.getStatus();
+	const wrong = await foreign.fetch(
+		"https://retiring.test/xrpc/com.atproto.sync.getRepo",
+	);
+	await expect(
+		Promise.resolve(to.importRepo(new Uint8Array(await wrong.arrayBuffer()))),
+	).rejects.toThrow(/DID mismatch/);
+	expect(await to.getStatus()).toEqual(saved);
+	expect(await to.countBlocks()).toBe(before);
+	await from.createRecord(post, "second", {
+		$type: post,
+		text: "Later",
+		createdAt,
+	});
+	const replacement = new Uint8Array(
+		await (
+			await a.fetch("https://west.test/xrpc/com.atproto.sync.getRepo")
+		).arrayBuffer(),
+	);
+	await runInDurableObject(object(target), async (instance) => {
+		const storage = await instance.getStorage();
+		const add = storage.addCollection;
+		try {
+			storage.addCollection = () => {
+				throw Error("Interrupted index write");
+			};
+			const facet = await instance.repo();
+			await expect(facet.importRepo(replacement)).rejects.toThrow(
+				/Interrupted index write/,
+			);
+		} finally {
+			storage.addCollection = add;
+		}
+		expect((await storage.getRoot())?.toString()).toBe(saved.head);
+		expect(storage.getCollections()).toEqual([post]);
+	});
+	expect(await to.countBlocks()).toBe(before);
+	expect(await to.getRecord(post, "before")).toEqual(original);
 	await to.importRepo(car);
-	expect(await to.getStatus()).toEqual(await from.getStatus());
+	expect(await to.getStatus()).toEqual(saved);
 	expect(await to.countRecords()).toBe(1);
+	await to.importRepo(replacement);
+	expect(await to.countRecords()).toBe(2);
+	expect(await to.getStatus()).toEqual(await from.getStatus());
 });

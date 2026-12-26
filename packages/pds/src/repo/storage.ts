@@ -12,8 +12,10 @@ export class SqliteRepoStorage
 	extends ReadableBlockstore
 	implements RepoStorage
 {
-	constructor(private sql: SqlStorage) {
+	private sql: SqlStorage;
+	constructor(private durable: DurableObjectStorage) {
 		super();
+		this.sql = durable.sql;
 	}
 
 	/**
@@ -168,19 +170,49 @@ export class SqliteRepoStorage
 	 * Store multiple blocks at once.
 	 */
 	async putMany(blocks: BlockMap, rev: string): Promise<void> {
-		// Access BlockMap's internal map to avoid iterator issues in Workers environment
-		// BlockMap stores data in a Map<string, Uint8Array> internally as 'map' (private field)
-		const internalMap = (blocks as unknown as { map: Map<string, Uint8Array> })
-			.map;
-		if (internalMap) {
-			for (const [cidStr, bytes] of internalMap) {
-				this.sql.exec(
-					"INSERT OR REPLACE INTO blocks (cid, bytes, rev) VALUES (?, ?, ?)",
-					cidStr,
-					bytes,
-					rev,
+		this.insertBlocks(blocks, rev);
+	}
+
+	// All writes, including derived indexes, commit or roll back together.
+	replaceRepository(
+		blocks: BlockMap,
+		root: CID,
+		rev: string,
+		collections: Set<string>,
+		references: Map<string, string[]>,
+	) {
+		this.durable.transactionSync(() => {
+			if (
+				this.activeState() &&
+				this.sql
+					.exec("SELECT 1 FROM repo_state WHERE root_cid IS NOT NULL")
+					.toArray().length
+			)
+				throw Error(
+					"Repository already exists. Cannot import over existing repository.",
 				);
-			}
+			this.sql.exec("DELETE FROM blocks");
+			this.sql.exec("DELETE FROM collections");
+			this.sql.exec("DELETE FROM record_blob");
+			this.insertBlocks(blocks, rev);
+			for (const name of collections) this.addCollection(name);
+			for (const [uri, cids] of references) this.addRecordBlobs(uri, cids);
+			this.sql.exec(
+				"UPDATE repo_state SET root_cid=?,rev=? WHERE id=1",
+				root.toString(),
+				rev,
+			);
+		});
+	}
+
+	private insertBlocks(blocks: BlockMap, rev: string) {
+		for (const [cid, bytes] of blocks) {
+			this.sql.exec(
+				"INSERT OR REPLACE INTO blocks (cid, bytes, rev) VALUES (?, ?, ?)",
+				cid.toString(),
+				bytes,
+				rev,
+			);
 		}
 	}
 
