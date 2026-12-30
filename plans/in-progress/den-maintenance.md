@@ -333,7 +333,9 @@ Each temporary source fault below failed the named assertion with exit 1 and was
 
 ## Private managed picture storage and upload · 2026-12-30 UTC
 
-Tested in Den, not merged. Steps 3a–3c form one opt-in feature with one [owner changeset](../../.changeset/den-member-media.md). The changeset includes the configuration and host instructions. The base is `ecf8bb677a19abfcf3ab385048273a4101f9f284`, 78 commits ahead of Cirrus PDS 0.20.2 at `758b7bd8b8df0791cbfca164e264b5eed9822e53`. The locally built PDS entry SHA-256 is `69541e7bbff05920a66f3012d06bf44ab762c9fa08e23e44a6b759775945883b` with Node 26.15.1 and pnpm 11.24.0.
+[PR 25](https://github.com/coywolf-llc/den/pull/25) merged private managed picture storage and upload at `6912edf016fc0ed4ed3e8793fc9b92a6e9a1ca02` on 2026-12-30 02:49:47 UTC. GitHub Actions [test](https://github.com/coywolf-llc/den/actions/runs/52665616585) and [e2e](https://github.com/coywolf-llc/den/actions/runs/52665616577) both passed on tested head `64341474fb15cbec7306e11a9af5b3b395e94bdf`.
+
+Steps 3a–3c form one opt-in feature with one [owner changeset](../../.changeset/den-member-media.md). The changeset includes the configuration and host instructions. The base is `ecf8bb677a19abfcf3ab385048273a4101f9f284`, 78 commits ahead of Cirrus PDS 0.20.2 at `758b7bd8b8df0791cbfca164e264b5eed9822e53`. The locally built PDS entry SHA-256 is `69541e7bbff05920a66f3012d06bf44ab762c9fa08e23e44a6b759775945883b` with Node 26.15.1 and pnpm 11.24.0.
 
 ### Files and contract
 
@@ -393,10 +395,9 @@ Collection uses only account tables. It checks current head, index phase, activi
 - `test/member-media.test.ts` and `test/fixtures/pds-worker/members.ts` cover these changes. A 2,000,000-byte PNG sent in 4,096-byte chunks took 500 account calls on upload and 992 on retry before the fix. Each now takes eight, including routing, OAuth and the three grant checks. The retry also reads the stored copy in 4,096-byte chunks.
 - `src/validation.ts` retains the original two-line `app.bsky.graph.listitem` entry. The owner changeset and this plan explain which valid images must be converted.
 
-### Next two steps
+### Follow-up
 
-1. Replace the record refusal with position-aware validation, exact file verification and logical promotion. Commit references, stages, repository state and firehose rows together after rechecking authority, generation, head and incarnation. Return the distinct `MediaStageExpired` error for an expired stage so the host can re-upload and keep the draft. Enforce visibility and withdrawal per record, including multiple records sharing a picture. Replace the empty read responses with fresh authorization, verified bytes and bounded visible-CID pagination. The host supplies the isolated origin and retrieval rate limits.
-2. Keep imports closed until a private, independently verified replacement, recovery, seal and activation can commit safely. Preserve existing files and suppressions. Never infer completeness from the historical import index. The host owns integration tests, deployment and capacity measurements.
+Steps 4a and 4b are covered in [publication and withdrawal](#publication-and-withdrawal-of-managed-pictures--2026-12-30-utc) below. The private upload restrictions above describe PR 25 as merged. Step 4c still owns import, seal and recovery.
 
 ### Local verification and planted faults
 
@@ -470,3 +471,143 @@ All 57 planted faults below were applied separately to production source. Each n
 | Count expired stages · Allow an expired intent to bypass the cap                                                                   | admits new stages at expiry without first running collection                      |
 | Drop query-form blob permissions                                                                                                   | checks both forms of blob permission without widening the grant                   |
 | Add an extra grant RPC                                                                                                             | uses eight remote calls for a 2 MB upload and again on a 4 KB chunk retry         |
+
+## Publication and withdrawal of managed pictures · 2026-12-30 UTC
+
+Tested in Den, not merged. Steps 4a and 4b were built on PR 25 at `6912edf016fc0ed4ed3e8793fc9b92a6e9a1ca02`, 80 commits after the Cirrus PDS 0.20.2 base `758b7bd8b8df0791cbfca164e264b5eed9822e53`. Node 26.15.1 and pnpm 11.24.0 produced a local PDS entry with SHA-256 `3490fd6ac0041956f00bde08aeb12db487baa90341d53ac037e9bfbf99caf3d1`.
+
+### Files in this change
+
+Paths in the first five rows are relative to `packages/pds/`.
+
+| Area                                        | Files                                                                                                                        |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Worker, host and RPC                        | `src/index.ts`, `src/account-routing.ts`, `src/account-do.ts`, `src/member-media.ts`, `src/member-media-storage.ts`          |
+| Reference checks, visibility and collection | `src/member-references.ts`, `src/member-publication.ts`, `src/member-media-store.ts`                                         |
+| Repository and event transaction            | `src/repo/engine.ts`, `src/repo/facet.ts`, `src/repo/member-write.ts`, `src/repo/sequencer.ts`, `src/repo/storage.ts`        |
+| XRPC                                        | `src/xrpc/repo.ts`, `src/xrpc/sync.ts`                                                                                       |
+| Tests                                       | `test/member-publish.test.ts`, `test/member-media.test.ts`, `test/member-pictures.ts`, `test/fixtures/pds-worker/members.ts` |
+| Owner instructions                          | [Publication](../../.changeset/den-member-publish.md) and [reading](../../.changeset/den-member-read.md)                     |
+| Fork records                                | `FORK.md`, `plans/in-progress/den-maintenance.md`                                                                            |
+
+### Contract and decisions
+
+Use a registered DPoP grant from the approved client for every record write on a member with `MEDIA`. Check repo actions for all writes and explicit blob scope for the actual picture types. Private record methods without this proof refuse writes. Members without the option and standalone Den still use the original methods and storage. The compatibility test publishes through both paths, checks standalone promotion and the unconfigured member's empty import index, then deletes the records.
+
+**Records.** Validate the reference before conversion to lex data, even on an unknown collection or with `validate:false`. The supported positions are post images and external thumbnails, including media on a quoted record, actor status external thumbnails, profile avatars and banners, and feed generator and graph list avatars. The installed lexicons cap each at 1,000,000 bytes. An upload can be larger. Den accepts at most four images per post. One record with the same CID twice has one reference. Each row carries the URI, current record CID, blob CID, size, MIME type and visibility.
+
+**Publication.** The account queue checks preconditions and calculates each operation's result in order. Only the final state of each touched path enters the MST, reference rows and event. The account prepares the signed commit and encoded event before changing durable state. A first write uses an in-memory initial commit. For previously private files the Worker verifies the complete size, raw CID and picture type once per distinct final CID. Existing live references need no stage or R2 read. No object is copied. A selected stage belongs to this member and incarnation. Use `MEDIA_INTENTS` to distinguish simultaneous drafts. Den preserves unselected leases and does not guess which of multiple leases to consume.
+
+The single synchronous transaction rechecks explicit activity, the stored head and revision, index generation, registered live grant, file incarnation and stage. It replaces references, consumes stages, changes file eligibility, writes and removes blocks, sets the root, updates collections, inserts the firehose row and stamps the index ready. The cache is invalidated before broadcast and on uncertain completion. An older writer cannot reopen a closed index by stamping the head alone. Deactivation and reactivation advance the generation.
+
+**Retries.** An expired stage on a retained file produces HTTP 400 with this body.
+
+```json
+{
+	"error": "MediaStageExpired",
+	"message": "Managed record write refused"
+}
+```
+
+Keep the draft, re-upload the approved attachment and retry with fresh proof. A CID without a file row, including one never uploaded or already collected, returns `MediaNotFound`. A repeated explicit-key create conflicts without a second commit. An identical unconditional put returns the current commit. A stale condition still fails. An absent delete changes nothing. For an uncertain reply, compare signed evidence at the stable URI and expected revision before deciding whether to retry. Auto-generated keys cannot identify a retry.
+
+**Public reads.** The host resolves the exact current member before dispatch. Set the same optional `MEDIA.origin` on both sides for redirects. A public CID gets an empty 307 to the isolated origin's `/xrpc/com.atproto.sync.getBlob` with the DID and CID only. Without an origin there is no redirect. Unknown, foreign, staged, withdrawn and inactive pictures get the same empty 404. The listing uses the visible index and returns distinct CIDs in order, 500 per page by default and at most 1,000. The cursor is the last CID, so a transfer can finish while the member keeps posting. It opens nothing for another member. A file published during the listing can sort before the cursor, so compare with the records afterwards. A failed authority, index or file check means unavailable. Never treat it as a successful empty page. The managed endpoints set `Cache-Control: no-store` on success and failure.
+
+On the isolated origin, call `readMemberPicture(member, cid, authorize)` on every request, including reuse of a redirect. Both the host and account check permission around the bounded read. A confirmed denial returns null. A failed read rejects. A successful read returns `{ bytes, mimeType, size }`. The host owns the origin, headers, cache purge, primary directory and rate limits.
+
+**Withdrawal and retention.** Removing one reference leaves the others public, including two identical posts sharing a record block. Removing the last ends public access even with an active draft. A file is eligible only with zero reference and stage rows, after the later of the final reference removal and logical stage expiry plus 48 hours. The claim repeats these conditions and fences the exact incarnation. A lower quota affects new intake only.
+
+There is no suppression list. If a local takedown must take effect before a repository edit or delete succeeds, the host must withhold dispatch and file access under its own policy or deactivate the account. A second live record still authorizes the CID. Reactivation restores access to surviving references. No deletion recalls downloaded copies.
+
+### Measured Worker calls
+
+The [four-picture test](../../packages/pds/test/member-publish.test.ts) counts outgoing account calls and private bucket operations from a fresh DPoP request with passive relay destinations disabled. Upload and any later public retrieval are separate.
+
+| Request                                | Worker to account | Account to Worker verification callbacks | R2 GET | R2 PUT |
+| -------------------------------------- | ----------------: | ---------------------------------------: | -----: | -----: |
+| Create with four new pictures          |                 6 |                                        1 |      4 |      0 |
+| Conditional text edit keeping all four |                 6 |                                        0 |      0 |      0 |
+| Conditional delete                     |                 6 |                                        0 |      0 |      0 |
+
+The asserted calls are `confirmMember`, `authStore`, `getTokenByAccess`, `checkAndSaveNonce`, `repo` and `publish`. The Worker performs all verification reads in one callback when given a nonempty batch. The adapter exposes no HEAD or listing operation. The callback count follows from that branch. The test asserts the call sequence, GET count and no additional PUTs after the original four uploads.
+
+### Next step · verified private import and recovery
+
+Keep dispatch, writes and collection closed for older or mismatched repositories. There is no backfill. Step 4c must verify a private inactive destination, owner, signing key, signed head, revision and complete reachable archive before replacement. Rebuild all references invisible, account for legacy or unsupported media, retain old charges and protect prior files while reconciling. Bind recovery uploads to expected CIDs. Read back each destination object, verify bytes and compare every inventory page with the independent manifest, including empty continuations. Detect nonadvancing cursors and restart on head, generation or incarnation changes. Never accept historical import markers or upload tracking as proof.
+
+Commit replacement and reset invalidation atomically. Permit activation only with a complete matching seal checked in the same transaction, including direct activation. Do not reopen on an older write or same-head re-import. Coordinate the old writer's shutdown with host dispatch. Host integration, recovery drills, live storage behavior and capacity measurements remain separate.
+
+### Planted faults
+
+For each of the 40 source changes below, run `pnpm --dir packages/pds exec vitest run test/member-publish.test.ts --maxWorkers=1 -t '<filter>'` with the listed filter. Each final fault run exited 1 on the named assertion. The runner restored the original production source after each run and compared its contents. The focused tests were then run without a filter.
+
+The rollback group plants twelve individual SQLite failures with `RAISE(FAIL)` after real writes. Swallowing the error inside the production transaction made all twelve fail on the before-and-after snapshot. An initial shared fixture let one damaged account affect later cases. Each now has an independent account. The first head-only fault exited 0 because the test also changed the generation. Holding the generation constant exposed the missing head comparison. The identical-put test failed before the fix and again with the fix removed.
+
+| Temporary production change                                                    | Filter                           | Failed assertion in test                                                                                                                                                                          |
+| ------------------------------------------------------------------------------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Catch the SQLite failure inside the transaction and let partial changes commit | `rolls back at`                  | rolls back at … (ref removal, ref insertion, stage consumption, protection, last removal, block insertion, block deletion, root, collection removal, collection insertion, firehose, ready stamp) |
+| Skip the Worker verification before publication                                | `rejects corrupt bytes`          | rejects corrupt bytes before publication and while downloading                                                                                                                                    |
+| Ignore swapRecord                                                              | `rejects stale replacement`      | rejects stale replacement and conditional batch before reading storage                                                                                                                            |
+| Ignore swapCommit                                                              | `rejects stale replacement`      | rejects stale replacement and conditional batch before reading storage                                                                                                                            |
+| Keep the first replacement at a repeated URI                                   | `moves a live picture`           | moves a live picture within a batch and keeps only the final repeated path                                                                                                                        |
+| Demand a fresh stage when moving a live picture                                | `moves a live picture`           | moves a live picture within a batch and keeps only the final repeated path                                                                                                                        |
+| Turn a duplicate create into a successful empty reply                          | `survives a lost commit`         | survives a lost commit answer and the same create after restart                                                                                                                                   |
+| Erase both rows on the first delete                                            | `keeps the second identical`     | keeps the second identical post readable and withdraws the last even with a draft                                                                                                                 |
+| Retain the last row after a picture is edited out                              | `edits the last picture`         | edits the last picture out and never authorizes a previously issued redirect                                                                                                                      |
+| Erase the unrelated draft at withdrawal                                        | `keeps the second identical`     | keeps the second identical post readable and withdraws the last even with a draft                                                                                                                 |
+| Trust a retained file without a reference on redirect reuse                    | `edits the last picture`         | edits the last picture out and never authorizes a previously issued redirect                                                                                                                      |
+| Reuse the first account permission after suspension                            | `suspends during download`       | suspends during download and stays withdrawn after departure and restart                                                                                                                          |
+| Treat an inactive account as active after eviction                             | `suspends during download`       | suspends during download and stays withdrawn after departure and restart                                                                                                                          |
+| Skip the stored digest comparison                                              | `rejects corrupt bytes`          | rejects corrupt bytes before publication and while downloading                                                                                                                                    |
+| Use the initial account permission after a concurrent delete                   | `revokes a redirect`             | revokes a redirect while the last post is deleted during download                                                                                                                                 |
+| Skip the second host permission check                                          | `rechecks the directory`         | rechecks the directory on both sides of a download                                                                                                                                                |
+| Give both members a shared storage prefix                                      | `isolates the same bytes`        | isolates the same bytes for two members and refuses foreign reads                                                                                                                                 |
+| Map expiry to MediaNotFound                                                    | `distinguishes an expired stage` | distinguishes an expired stage from a file never uploaded                                                                                                                                         |
+| Skip the live grant lookup while the grant is being retired                    | `rechecks retirement`            | rechecks retirement during verification before the first root                                                                                                                                     |
+| Drop the reference check from collection eligibility                           | `keeps a concurrent publish`     | keeps a concurrent publish safe from collection after inventory                                                                                                                                   |
+| Set the last-reference grace to zero                                           | `waits 48 hours`                 | waits 48 hours from last removal and rechecks a racing publication                                                                                                                                |
+| Skip the scan of remaining fields                                              | `rejects concealed`              | rejects concealed, legacy, unsupported and malformed attachments with validation off                                                                                                              |
+| Ignore the stored size                                                         | `rejects concealed`              | rejects concealed, legacy, unsupported and malformed attachments with validation off                                                                                                              |
+| Ignore the stored MIME type                                                    | `rejects concealed`              | rejects concealed, legacy, unsupported and malformed attachments with validation off                                                                                                              |
+| Read live pictures again during the text edit                                  | `measures six`                   | measures six account calls and four then zero then zero storage reads                                                                                                                             |
+| Reuse the preflight stage after expiry                                         | `rechecks stage inside`          | rechecks stage inside the transaction                                                                                                                                                             |
+| Ignore the changed incarnation                                                 | `rechecks incarnation inside`    | rechecks incarnation inside the transaction                                                                                                                                                       |
+| Ignore the changed generation                                                  | `rechecks generation inside`     | rechecks generation inside the transaction                                                                                                                                                        |
+| Ignore the changed head                                                        | `rechecks head inside`           | rechecks head inside the transaction                                                                                                                                                              |
+| Omit the final confirmation after deactivation                                 | `rechecks active inside`         | rechecks active inside the transaction                                                                                                                                                            |
+| Bind the cursor to the head, or ignore it                                      | `pages distinct`                 | pages distinct visible CIDs and continues after a write between pages                                                                                                                             |
+| Allow the previous writer to restore ready                                     | `closes on a same-head`          | closes on a same-head old writer even if it stamps ready                                                                                                                                          |
+| Return an empty page on index failure                                          | `does not turn`                  | does not turn an unreadable index into an empty list or permission                                                                                                                                |
+| Accept deleting files in the source lookup                                     | `refuses reattachment`           | refuses reattachment to an incarnation claimed by collection                                                                                                                                      |
+| Accept pictures in a video field                                               | `rejects concealed`              | rejects concealed, legacy, unsupported and malformed attachments with validation off                                                                                                              |
+| Remove the explicit image scope check                                          | `bounds reads`                   | bounds reads to a separate proven origin and rejects the wrong grant                                                                                                                              |
+| Remove the configured redirect origin                                          | `keeps the second identical`     | keeps the second identical post readable and withdraws the last even with a draft                                                                                                                 |
+| Replace a failed verification with invented bytes                              | `rejects corrupt bytes`          | rejects corrupt bytes before publication and while downloading                                                                                                                                    |
+| Drop the CIDs from the encoded event                                           | `records exactly the visible`    | records exactly the visible picture CIDs in the committed firehose row                                                                                                                            |
+| Commit an identical put again                                                  | `keeps the same head`            | keeps the same head on an unconditional put retry and absent delete                                                                                                                               |
+
+### Offline checks for publication and withdrawal
+
+Run from the worktree root, one check at a time. The common environment was `CI=true npm_config_offline=true pnpm_config_workspace_concurrency=1 VITEST_MAX_WORKERS=1 WRANGLER_SEND_METRICS=false`. The first successful focused test logged a denied write under the default Wrangler log directory. Subsequent tests used `WRANGLER_LOG_PATH=/private/tmp/den4-local-logs`. The first package check exited 3 at `npm pack`. It passed with `npm_config_cache=/private/tmp/den4-npm-cache`, also used for subsequent checks.
+
+| Command                                                                                                        | Exit | Evidence                                               |
+| -------------------------------------------------------------------------------------------------------------- | ---: | ------------------------------------------------------ |
+| `pnpm config get workspace-concurrency`                                                                        |    0 | 1                                                      |
+| `pnpm build`                                                                                                   |    0 | Eight workspace packages                               |
+| `pnpm check`                                                                                                   |    0 | Package checks passed on retry                         |
+| `pnpm --dir packages/oauth-provider exec vitest run --maxWorkers=1`                                            |    0 | 177 tests                                              |
+| `pnpm --dir packages/pds exec vitest run --maxWorkers=1`                                                       |    0 | 647 tests across 44 files on final run                 |
+| `pnpm --dir packages/pds exec vitest run --config vitest.config.cli.ts --maxWorkers=1`                         |    0 | 172 CLI tests                                          |
+| `pnpm --dir packages/pds exec vitest run test/member-media.test.ts test/member-publish.test.ts --maxWorkers=1` |    0 | 43 upload and 45 publication tests                     |
+| `pnpm knip`                                                                                                    |    0 | Existing Vite ignore hint and Node deprecation warning |
+| `pnpm --dir packages/pds exec tsc --noEmit --pretty false`                                                     |    2 | Same eight diagnostics as base                         |
+| `pnpm --dir packages/pds exec tsc --noEmit -p test --pretty false`                                             |    2 | Same 44 diagnostics as base                            |
+| `diff -u /private/tmp/den4-base-src.txt /private/tmp/den4-src.txt`                                             |    0 | Complete source diagnostics identical                  |
+| `diff -u /private/tmp/den4-base-test.txt /private/tmp/den4-test.txt`                                           |    0 | Complete test diagnostics identical                    |
+| `shasum -a 256 packages/pds/dist/index.js`                                                                     |    0 | Digest above                                           |
+| `pnpm exec prettier --check` on all 23 paths listed above                                                      |    0 | TypeScript, changesets and both documents              |
+| `git diff --check`                                                                                             |    0 | No whitespace errors                                   |
+
+The first full PDS run exited 1 with 646 passes and a timeout during grant eviction. `pnpm --dir packages/pds exec vitest run test/member-grants.test.ts --maxWorkers=1` passed all 23 alone, exit 0. The pair reproduced with `pnpm --dir packages/pds exec vitest run test/member-publish.test.ts test/member-grants.test.ts --maxWorkers=1 -t 'leaves the member without|retires a rotated successor'` at exit 1. The original compatibility fixture shared the grant test's account. Using an independent directory entry made the same pair pass at exit 0 without changing the grant test or its timeout.
+
+The full and focused runs logged 114 and 63 workerd exception messages respectively, including deliberately refused writes and SQL interruptions. Each logged one RPC disposal warning, also observed on PR 25. Vitest reported no unhandled errors. The tests use generated accounts, local workerd and local storage. No browser, end-to-end suite, hosted deployment, real bucket, external client or multi-host recovery exercise was run. The PR 25 merge and run results above came from the supplied merge record.

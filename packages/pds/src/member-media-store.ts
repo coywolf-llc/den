@@ -3,7 +3,7 @@ import { permissionsFor } from "@coywolf/den-oauth-provider";
 import type { MediaFile, MemberMedia } from "./member-media-storage";
 
 const day = 86_400_000;
-const grace = 2 * day;
+export const grace = 2 * day;
 export const mediaDeadlineMs = 10_000;
 // Allow five seconds beyond the Worker deadline for an in-flight PUT.
 // Expiring this window releases only the writer, never the charge.
@@ -67,6 +67,44 @@ export function initializeMedia(
 				UPDATE member_media SET phase='closed',generation=generation+1 WHERE id=1;
 			END;
 		`);
+		// Keep existing import rows invisible. A previous build may still try
+		// to reopen a dirty index by updating indexedHead alone.
+		const columns = (table: string) =>
+			new Set(
+				sql
+					.exec(`PRAGMA table_info(${table})`)
+					.toArray()
+					.map((row) => row.name),
+			);
+		if (!columns("member_media").has("indexedGeneration")) {
+			sql.exec(
+				"ALTER TABLE member_media ADD COLUMN indexedGeneration INTEGER NOT NULL DEFAULT 0",
+			);
+			sql.exec("UPDATE member_media SET indexedGeneration=generation");
+		}
+		const refs = columns("record_blob");
+		if (!refs.has("recordCid"))
+			sql.exec("ALTER TABLE record_blob ADD COLUMN recordCid TEXT");
+		if (!refs.has("declaredSize"))
+			sql.exec("ALTER TABLE record_blob ADD COLUMN declaredSize INTEGER");
+		if (!refs.has("declaredMime"))
+			sql.exec("ALTER TABLE record_blob ADD COLUMN declaredMime TEXT");
+		if (!refs.has("visible"))
+			sql.exec(
+				"ALTER TABLE record_blob ADD COLUMN visible INTEGER NOT NULL DEFAULT 0 CHECK(visible IN (0,1))",
+			);
+		sql.exec(`
+			CREATE INDEX IF NOT EXISTS member_public ON record_blob(blobCid) WHERE visible=1;
+			CREATE INDEX IF NOT EXISTS member_record_cid ON record_blob(recordCid);
+			CREATE TRIGGER IF NOT EXISTS member_old_writer AFTER UPDATE OF phase ON member_media
+			WHEN NEW.phase='ready' AND NEW.generation<>NEW.indexedGeneration BEGIN
+				UPDATE member_media SET phase='closed' WHERE id=1;
+			END;
+			CREATE TRIGGER IF NOT EXISTS member_activity AFTER UPDATE OF active ON repo_state
+			WHEN NEW.active<>OLD.active BEGIN
+				UPDATE member_media SET generation=generation+1,indexedGeneration=indexedGeneration+1 WHERE id=1;
+			END;
+		`);
 		// Never infer an empty reference set for an existing repository.
 		sql.exec(
 			`INSERT OR IGNORE INTO member_media(id,placement,phase)
@@ -82,6 +120,32 @@ export function initializeMedia(
 		)
 			throw new Error("Media placement changed");
 	});
+}
+
+export function mediaHead(sql: SqlStorage) {
+	const row = sql
+		.exec<{
+			active: number;
+			head: string | null;
+			rev: string | null;
+			generation: number;
+			ready: number;
+		}>(
+			`
+		SELECT r.active,r.root_cid AS head,r.rev,m.generation,
+		  (m.phase='ready' AND m.indexedHead IS r.root_cid AND m.indexedGeneration=m.generation) AS ready
+		FROM repo_state r JOIN member_media m ON m.id=r.id WHERE r.id=1`,
+		)
+		.one();
+	if (row.active === 0) return null;
+	if (row.active !== 1 || row.ready !== 1) throw new Error("MediaUnavailable");
+	return row;
+}
+
+export function isPictureCid(value: unknown): value is string {
+	return (
+		typeof value === "string" && /^bafkrei[a-z2-7]{51}[aeimquy4]$/.test(value)
+	);
 }
 
 const eligible = `protected=0 AND writeUntil<=?
@@ -109,13 +173,13 @@ export class MemberMediaStore extends RpcTarget {
 			this.#sql
 				.exec(
 					`SELECT 1 FROM member_media m JOIN repo_state r ON m.id=r.id
-			WHERE m.id=1 AND r.active=1 AND m.phase='ready' AND m.indexedHead IS r.root_cid`,
+			WHERE m.id=1 AND r.active=1 AND m.phase='ready' AND m.indexedHead IS r.root_cid AND m.indexedGeneration=m.generation`,
 				)
 				.toArray().length === 1
 		);
 	}
 
-	check(grant: MediaGrant, mime?: string): Failure | null {
+	authority(grant: MediaGrant): Failure | null {
 		const now = Date.now();
 		if (
 			grant.clientId !== this.#config.clientId ||
@@ -137,6 +201,12 @@ export class MemberMediaStore extends RpcTarget {
 				.toArray().length
 		)
 			return "InvalidGrant";
+		return this.#ready() ? null : "MediaClosed";
+	}
+
+	check(grant: MediaGrant, mime?: string): Failure | null {
+		const error = this.authority(grant);
+		if (error) return error;
 		// transition:generic alone is insufficient for managed pictures.
 		const permissions = permissionsFor(
 			grant.scope
@@ -150,7 +220,7 @@ export class MemberMediaStore extends RpcTarget {
 			)
 		)
 			return "InsufficientScope";
-		return this.#ready() ? null : "MediaClosed";
+		return null;
 	}
 
 	reserve(grant: MediaGrant, picture: Picture): Reservation {
@@ -301,6 +371,61 @@ export class MemberMediaStore extends RpcTarget {
 			this.#stage({ ...file, intent });
 			return null;
 		});
+	}
+
+	publicFile(cid: string) {
+		const head = mediaHead(this.#sql);
+		if (!head || !isPictureCid(cid)) return null;
+		const [file] = this.#sql
+			.exec<MediaFile & { state: string; valid: number }>(
+				`
+			SELECT b.blobCid AS cid,f.incarnation,f.size,f.mime,f.state,
+			(b.recordCid IS NOT NULL AND b.declaredSize=f.size AND b.declaredMime=f.mime) AS valid
+			FROM record_blob b LEFT JOIN member_file f ON f.cid=b.blobCid
+			WHERE b.blobCid=? AND b.visible=1 LIMIT 1`,
+				cid,
+			)
+			.toArray();
+		if (!file) return null;
+		if (!file.valid || file.state !== "ready")
+			throw new Error("MediaUnavailable");
+		return {
+			cid,
+			incarnation: file.incarnation,
+			size: file.size,
+			mime: file.mime,
+			generation: head.generation,
+		};
+	}
+
+	// Each page starts after a CID, not at a head. A transfer can then finish
+	// while the member keeps posting.
+	listPublic(limit: number, cursor?: string) {
+		if (!mediaHead(this.#sql)) return null;
+		if (cursor !== undefined && !isPictureCid(cursor))
+			return { error: "InvalidCursor" as const };
+		if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
+			throw new Error("Invalid limit");
+		// A missing file row must fail the page, never disappear in an inner join.
+		const rows = this.#sql
+			.exec<{ cid: string; valid: number }>(
+				`
+			SELECT b.blobCid AS cid, min(CASE WHEN b.recordCid IS NOT NULL AND f.state='ready'
+				AND b.declaredSize=f.size AND b.declaredMime=f.mime THEN 1 ELSE 0 END) AS valid
+			FROM record_blob b LEFT JOIN member_file f ON f.cid=b.blobCid
+			WHERE b.visible=1 AND b.blobCid>? GROUP BY b.blobCid ORDER BY b.blobCid LIMIT ?`,
+				cursor ?? "",
+				limit + 1,
+			)
+			.toArray();
+		const cids = rows.slice(0, limit).map(({ cid, valid }) => {
+			if (!valid || !isPictureCid(cid)) throw new Error("MediaUnavailable");
+			return cid;
+		});
+		return {
+			cids,
+			...(rows.length > limit ? { cursor: cids[cids.length - 1] } : {}),
+		};
 	}
 
 	inventory(): MediaFile[] {

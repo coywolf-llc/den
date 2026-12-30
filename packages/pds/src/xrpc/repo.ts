@@ -5,14 +5,13 @@ import { AccountDurableObject } from "../account-do.js";
 import type { AppEnv, AuthedAppEnv } from "../types.js";
 import {
 	InvalidRecordError,
-	containsMedia,
 	mediaClosed,
 	isRecordAlreadyExistsError,
 	validator,
 	type ValidationStatus,
 } from "../validation.js";
 import { hasMemberMedia } from "../account-routing";
-import { uploadMemberPicture } from "../member-media";
+import { uploadMemberPicture, publishMemberRecords } from "../member-media";
 import { detectContentType } from "../format.js";
 import {
 	BlobStore,
@@ -51,7 +50,7 @@ function publicationClosed(c: Context<AuthedAppEnv>) {
 		{
 			error: mediaClosed,
 			message:
-				"Managed pictures are private. Publishing them in records is disabled.",
+				"Importing pictures requires verified private recovery, which is disabled.",
 		},
 		400,
 	);
@@ -349,8 +348,6 @@ export async function createRecord(
 	// state, to avoid worker-isolate clockid collisions.
 	const candidateRkey = rkey ?? tidNow();
 
-	if (hasMemberMedia(c.env) && containsMedia(record))
-		return publicationClosed(c);
 	let validated;
 	try {
 		validated = validator.validate({
@@ -363,6 +360,20 @@ export async function createRecord(
 		if (err instanceof InvalidRecordError) return invalidRecordError(c, err);
 		throw err;
 	}
+
+	if (hasMemberMedia(c.env))
+		return publishMemberRecords(c, c.env, {
+			writes: [
+				{
+					$type: "com.atproto.repo.applyWrites#create",
+					collection,
+					rkey,
+					value: validated.record,
+					validationStatus: validated.status,
+				},
+			],
+			swapCommit,
+		});
 
 	const records = [validated.record];
 	const promote =
@@ -453,6 +464,15 @@ export async function deleteRecord(
 	);
 	if (scopeError) return scopeError;
 
+	if (hasMemberMedia(c.env))
+		return publishMemberRecords(c, c.env, {
+			writes: [
+				{ $type: "com.atproto.repo.applyWrites#delete", collection, rkey },
+			],
+			swapCommit,
+			swapRecord,
+		});
+
 	try {
 		const result = await accountDO
 			.repo()
@@ -528,8 +548,6 @@ export async function putRecord(
 	const validateChecked = checkValidateFlag(c, validate);
 	if (validateChecked instanceof Response) return validateChecked;
 
-	if (hasMemberMedia(c.env) && containsMedia(record))
-		return publicationClosed(c);
 	let validated;
 	try {
 		validated = validator.validate({
@@ -542,6 +560,21 @@ export async function putRecord(
 		if (err instanceof InvalidRecordError) return invalidRecordError(c, err);
 		throw err;
 	}
+
+	if (hasMemberMedia(c.env))
+		return publishMemberRecords(c, c.env, {
+			writes: [
+				{
+					$type: "com.atproto.repo.applyWrites#put",
+					collection,
+					rkey,
+					value: validated.record,
+					validationStatus: validated.status,
+				},
+			],
+			swapCommit,
+			swapRecord,
+		});
 
 	const conditional = swapRecord !== undefined || swapCommit !== undefined;
 	// A conditional write can lose the race after a Worker-side preflight.
@@ -709,8 +742,6 @@ export async function applyWrites(
 		// reject unrkeyed creates here. DO picks the final rkey when none
 		// was supplied (see applyWrites collision-retry logic).
 		const candidateRkey = write.rkey ?? tidNow();
-		if (hasMemberMedia(c.env) && containsMedia(write.value))
-			return publicationClosed(c);
 
 		try {
 			const validated = validator.validate({
@@ -733,6 +764,14 @@ export async function applyWrites(
 			throw err;
 		}
 	}
+
+	if (hasMemberMedia(c.env))
+		return publishMemberRecords(
+			c,
+			c.env,
+			{ writes: preparedWrites, swapCommit },
+			true,
+		);
 
 	const records = preparedWrites
 		.filter((w) => w.value !== undefined)

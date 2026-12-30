@@ -1,3 +1,5 @@
+import type { MediaGrant, MemberMediaStore } from "../member-media-store";
+import type { Publication, VerifyPictures } from "./member-write";
 import { RpcTarget } from "cloudflare:workers";
 import type { PutConditions, RepoEngine } from "./engine";
 import type { SqliteRepoStorage } from "./storage";
@@ -15,6 +17,7 @@ export class RepoFacet extends RpcTarget {
 		private engine: RepoEngine,
 		private storage: SqliteRepoStorage,
 		private closeSubscriptions?: () => void,
+		private memberLedger?: (proof: Uint8Array) => MemberMediaStore,
 	) {
 		super();
 	}
@@ -35,6 +38,19 @@ export class RepoFacet extends RpcTarget {
 		} finally {
 			release();
 		}
+	}
+
+	publish(
+		proof: Uint8Array,
+		grant: MediaGrant,
+		request: Publication,
+		verify: VerifyPictures,
+	) {
+		if (!this.memberLedger) throw new Error("MediaClosed");
+		const ledger = this.memberLedger(proof);
+		return this.write(() =>
+			this.engine.publish(ledger, grant, request, verify),
+		);
 	}
 
 	describeRepo(): Promise<{

@@ -18,7 +18,7 @@ export class SqliteRepoStorage
 {
 	private sql: SqlStorage;
 	constructor(
-		private durable: DurableObjectStorage,
+		readonly durable: DurableObjectStorage,
 		readonly managedMedia = false,
 	) {
 		super();
@@ -261,26 +261,19 @@ export class SqliteRepoStorage
 	 */
 	async applyCommit(commit: CommitData): Promise<void> {
 		if (this.managedMedia) {
-			// This build only accepts picture-free commits. Carry forward a
-			// complete empty index, never reopen one closed by an older writer.
+			// Lazy creation by a reader has no record operations. Every later
+			// managed commit must go through the publication transaction.
 			this.durable.transactionSync(() => {
-				const ready = this.sql
+				const row = this.sql
 					.exec(
-						`SELECT 1 FROM member_media m JOIN repo_state r ON m.id=r.id
-					WHERE m.id=1 AND m.phase='ready' AND m.indexedHead IS r.root_cid`,
+						`SELECT root_cid,rev,phase,indexedHead FROM repo_state JOIN member_media USING(id) WHERE id=1`,
 					)
-					.toArray().length;
-				this.applyBlocks(commit);
-				this.sql.exec(
-					"UPDATE repo_state SET root_cid=?,rev=? WHERE id=1",
-					commit.cid.toString(),
-					commit.rev,
-				);
-				if (ready)
-					this.sql.exec(
-						"UPDATE member_media SET phase='ready',indexedHead=? WHERE id=1",
-						commit.cid.toString(),
-					);
+					.one();
+				if (row.root_cid !== null || row.rev !== null || commit.prev !== null)
+					throw new Error("InvalidSwap");
+				this.writeMemberBlocks(commit);
+				if (row.phase === "ready" && row.indexedHead === null)
+					this.finishMemberCommit(commit);
 			});
 			return;
 		}
@@ -288,11 +281,31 @@ export class SqliteRepoStorage
 		await this.updateRoot(commit.cid, commit.rev);
 	}
 
+	writeMemberBlocks(commit: CommitData) {
+		this.applyBlocks(commit);
+		this.sql.exec(
+			"UPDATE repo_state SET root_cid=?,rev=? WHERE id=1",
+			commit.cid.toString(),
+			commit.rev,
+		);
+	}
+
+	finishMemberCommit(commit: CommitData) {
+		this.sql
+			.exec(
+				`UPDATE member_media SET phase='ready',indexedHead=?,indexedGeneration=generation WHERE id=1 RETURNING id`,
+				commit.cid.toString(),
+			)
+			.one();
+	}
+
 	private applyBlocks(commit: CommitData) {
 		// Access BlockMap's internal map to avoid iterator issues in Workers environment
 		const internalMap = (
 			commit.newBlocks as unknown as { map: Map<string, Uint8Array> }
 		).map;
+		if (this.managedMedia && !internalMap)
+			throw new Error("Missing commit blocks");
 		if (internalMap) {
 			for (const [cidStr, bytes] of internalMap) {
 				this.sql.exec(
@@ -307,8 +320,18 @@ export class SqliteRepoStorage
 		// Remove old blocks - access CidSet's internal set to avoid CID.parse shim issues
 		const removedSet = (commit.removedCids as unknown as { set: Set<string> })
 			.set;
+		if (this.managedMedia && !removedSet)
+			throw new Error("Missing block removals");
 		if (removedSet) {
 			for (const cidStr of removedSet) {
+				// Equal records at different paths can share a leaf block.
+				if (
+					this.managedMedia &&
+					this.sql
+						.exec("SELECT 1 FROM record_blob WHERE recordCid=? LIMIT 1", cidStr)
+						.toArray().length
+				)
+					continue;
 				this.sql.exec("DELETE FROM blocks WHERE cid = ?", cidStr);
 			}
 		}

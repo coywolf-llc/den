@@ -20,7 +20,7 @@ export class MemberTest extends AccountDurableObject {
 		const isolated = rows.map(evidenceMember);
 		const reviewed = rows.map(reviewMember);
 		const pictures = [];
-		for (let i = 0; i < 7; i++) {
+		for (let i = 0; i < 16; i++) {
 			const source = rows.find((row) =>
 				ctx.id.equals(memberObjectId(row, "media-" + i + "-" + row.MEMBER.id)),
 			);
@@ -30,6 +30,7 @@ export class MemberTest extends AccountDurableObject {
 			...pictures,
 			...rows,
 			...rows.map(grantMember),
+			...rows.map(plainMember),
 			...isolated,
 			...isolated.map(destination),
 			...reviewed,
@@ -41,6 +42,20 @@ export class MemberTest extends AccountDurableObject {
 			selected.MEDIA.limits.maxBytes = 1;
 		super(ctx, selected);
 	}
+}
+
+// The publication compatibility check exercises the original unconfigured
+// RPC path. Keep its stubs separate from the grant eviction fixtures.
+export function plainMember(source: MemberEnv): MemberEnv {
+	const id = "plain-" + source.MEMBER.id;
+	const host = `${id}.invalid` as const;
+	return {
+		...source,
+		MEMBER: { ...source.MEMBER, id },
+		PDS_HOSTNAME: host,
+		HANDLE: host,
+		DID: `did:web:${host}`,
+	};
 }
 
 export function grantMember(source: MemberEnv): MemberEnv {
@@ -96,6 +111,7 @@ export function mediaMember(
 		DID: `did:web:${host}` as const,
 		OAUTH_MAX_GRANT_SECONDS: 3600,
 		MEDIA: {
+			origin: "https://pictures.invalid",
 			clientId: "https://client.invalid/metadata.json",
 			policy: 1 as const,
 			storage: createMemberMediaStorage(
@@ -106,8 +122,15 @@ export function mediaMember(
 			limits: {
 				maxFileBytes: group === 5 ? 2_000_000 : 512,
 				maxPixels: group === 5 ? 2_000_000 : 16,
-				maxBytes: group === 5 ? 2_000_000 : group === 4 ? 100 : 1024,
-				maxObjects: group === 1 ? 1 : 4,
+				maxBytes:
+					group >= 7
+						? 8192
+						: group === 5
+							? 2_000_000
+							: group === 4
+								? 100
+								: 1024,
+				maxObjects: group >= 7 ? 24 : group === 1 ? 1 : 4,
 				maxStages: 4,
 				collectionLimit: 1,
 			},

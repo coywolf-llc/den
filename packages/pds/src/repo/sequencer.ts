@@ -134,6 +134,7 @@ export interface CommitData {
 	prevData: CID | null;
 	newBlocks: BlockMap;
 	relevantBlocks: BlockMap;
+	blobs?: CID[];
 	ops: Array<RecordWriteOp & { cid?: CID | null; prev?: CID }>;
 }
 
@@ -163,6 +164,10 @@ export class Sequencer {
 	 * Returns the complete sequenced event for broadcasting.
 	 */
 	async sequenceCommit(data: CommitData): Promise<SeqCommitEvent> {
+		return this.insertCommit(await this.prepareCommit(data));
+	}
+
+	async prepareCommit(data: CommitData) {
 		// Sync 1.1: CAR slice must contain both newly created blocks AND the
 		// MST covering proof for the touched paths so consumers can invert
 		// the MST and verify the commit without re-fetching the repo.
@@ -191,11 +196,18 @@ export class Sequencer {
 			}),
 			rebase: false,
 			tooBig: false,
-			blobs: [],
+			blobs: data.blobs ?? [],
 			time,
 		};
 
-		const payload = cborEncode(eventPayload);
+		return { eventPayload, payload: cborEncode(eventPayload) };
+	}
+
+	insertCommit({
+		eventPayload,
+		payload,
+	}: Awaited<ReturnType<Sequencer["prepareCommit"]>>): SeqCommitEvent {
+		const { time } = eventPayload;
 		const result = this.sql
 			.exec(
 				`INSERT INTO firehose_events (event_type, payload)

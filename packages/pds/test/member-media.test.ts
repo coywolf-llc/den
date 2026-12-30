@@ -1,3 +1,11 @@
+import {
+	png,
+	jpg,
+	large,
+	second,
+	observe,
+	countedMember,
+} from "./member-pictures";
 import { createExecutionContext, evictDurableObject } from "cloudflare:test";
 import { afterEach, expect, it, vi } from "vitest";
 import { account, approval, identity, retire } from "./member-approval";
@@ -25,63 +33,6 @@ const row = (i: number, storage = bucket) =>
 	mediaMember(rows[i % 6]!, storage, Math.floor(i / 6));
 const path = "/xrpc/com.atproto.repo.uploadBlob";
 const day = 86_400_000;
-const decode = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-const png = decode(
-	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
-);
-const second = decode(
-	"iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAAC0lEQVR4nGNgAAEAAAYAAf6MZ8gAAAAASUVORK5CYII=",
-);
-const large = decode(
-	"iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAAAAACoBHk5AAAAC0lEQVR4nGNgwAcAAB4AAfb96ZYAAAAASUVORK5CYII=",
-);
-// A single gray pixel. One quantization table and the two one-symbol
-// Huffman tables for a zero DC difference and end of block.
-const counts = [1, ...Array(15).fill(0), 0];
-const jpg = new Uint8Array([
-	255,
-	216,
-	255,
-	219,
-	0,
-	67,
-	0,
-	...Array(64).fill(1),
-	255,
-	192,
-	0,
-	11,
-	8,
-	0,
-	1,
-	0,
-	1,
-	1,
-	1,
-	17,
-	0,
-	255,
-	196,
-	0,
-	38,
-	0,
-	...counts,
-	16,
-	...counts,
-	255,
-	218,
-	0,
-	8,
-	1,
-	1,
-	0,
-	0,
-	63,
-	0,
-	63,
-	255,
-	217,
-]);
 const scoped = "atproto blob:image/*";
 
 afterEach(() => {
@@ -147,18 +98,6 @@ function state(member: MemberEnv) {
 				.toArray(),
 		};
 	});
-}
-
-function observe() {
-	const put = vi.fn(bucket.put.bind(bucket));
-	const get = vi.fn(bucket.get.bind(bucket));
-	const remove = vi.fn(bucket.delete.bind(bucket));
-	return {
-		put,
-		get,
-		remove,
-		storage: { put, get, delete: remove } as unknown as R2Bucket,
-	};
 }
 
 it("rejects an exchanged adapter before dispatch", async () => {
@@ -757,7 +696,7 @@ it("keeps a renewed draft and rechecks references before deletion", async () => 
 	expect(files).toHaveLength(1);
 	await runInDurableObject(account(a), async (_, ctx) => {
 		ctx.storage.sql.exec(
-			"INSERT INTO record_blob SELECT 'draft',cid FROM member_file",
+			"INSERT INTO record_blob(recordUri,blobCid) SELECT 'draft',cid FROM member_file",
 		);
 	});
 	expect(await ledger.claim(files[0]!)).toBe(false);
@@ -770,12 +709,16 @@ it("preserves charges and stops collection after an older writer changes the hea
 	const at = clock();
 	const a = row(22);
 	using repo = await account(a).repo();
-	await repo.createRecord("invalid.example.text", "one", { text: "hello" });
+	await repo.getStatus();
 	expect((await (await client(a)).upload()).status).toBe(200);
 	await runInDurableObject(account(a), async (_, ctx) => {
 		ctx.storage.sql.exec("UPDATE repo_state SET root_cid=root_cid WHERE id=1");
 	});
-	await repo.putRecord("invalid.example.text", "two", { text: "again" });
+	await expect(
+		Promise.resolve(
+			repo.putRecord("invalid.example.text", "two", { text: "again" }),
+		),
+	).rejects.toThrow("MediaPublicationClosed");
 	at(4);
 	expect(await collectMemberMedia(a)).toEqual({ deleted: 0, failed: 0 });
 	expect(await state(a)).toMatchObject({
@@ -786,7 +729,7 @@ it("preserves charges and stops collection after an older writer changes the hea
 	expect((await (await client(a)).upload()).status).toBe(409);
 });
 
-it("refuses references on all public and private write paths and serves no files", async () => {
+it("refuses writes without a live grant and keeps staged files private", async () => {
 	const a = row(23);
 	const { blob } = await (
 		await (await client(a)).upload()
@@ -805,10 +748,10 @@ it("refuses references on all public and private write paths and serves no files
 			headers,
 			body: JSON.stringify({ repo, ...body }),
 		});
-		expect(result.status).toBe(400);
-		expect(await result.json()).toMatchObject({
-			error: "MediaPublicationClosed",
-		});
+		expect([400, 401]).toContain(result.status);
+		expect(["InvalidGrant", "InvalidRecord"]).toContain(
+			(await result.json<{ error: string }>()).error,
+		);
 	};
 	const writes = [
 		{
@@ -1215,35 +1158,6 @@ function chunks(bytes: Uint8Array) {
 			offset += 4096;
 		},
 	});
-}
-
-// Count actual calls across the Worker boundary, including the two facets.
-// Keep disposal and the underlying workerd methods bound to their own stub.
-function countedMember(member: MemberEnv, calls: string[]) {
-	function track<T extends object>(stub: T): T {
-		return new Proxy(stub, {
-			get(target, key) {
-				if (key === "then") return undefined;
-				const value = Reflect.get(target, key, target);
-				if (typeof value !== "function") return value;
-				return (...args: unknown[]) => {
-					if (typeof key === "string") calls.push(key);
-					const result = Reflect.apply(value, target, args);
-					return key === "authStore" || key === "media"
-						? Promise.resolve(result).then(track)
-						: result;
-				};
-			},
-		});
-	}
-	const ns = member.ACCOUNT;
-	return {
-		...member,
-		ACCOUNT: {
-			idFromName: ns.idFromName.bind(ns),
-			get: (id: DurableObjectId) => track(ns.get(id)),
-		} as MemberEnv["ACCOUNT"],
-	};
 }
 
 it("uses eight remote calls for a 2 MB upload and again on a 4 KB chunk retry", async () => {

@@ -9,6 +9,8 @@ export interface MemberEnv extends PDSEnv {
 	MEDIA?: MemberMedia;
 	/** Trusted host approval for this request's derivative and draft. */
 	MEDIA_APPROVAL?: { cid: string; intent: string };
+	/** Optional trusted upload intent per CID for this publication. */
+	MEDIA_INTENTS?: Record<string, string>;
 	MEMBER: {
 		id: string;
 		active: boolean;
@@ -23,8 +25,12 @@ const selected = Symbol("confirmed account");
 const confirmation = Symbol("member confirmation");
 type Bound = MemberEnv & { [selected]: Account; [confirmation]: Uint8Array };
 
+export function memberProof(env: PDSEnv) {
+	return (env as Bound)[confirmation];
+}
+
 export function mediaStore(env: PDSEnv) {
-	return getAccountDO(env).media((env as Bound)[confirmation]);
+	return getAccountDO(env).media(memberProof(env));
 }
 
 export function hasMemberMedia(
@@ -37,7 +43,11 @@ export function snapshotMember(input: MemberEnv): MemberEnv {
 	const env = { ...input, MEMBER: { ...input.MEMBER } };
 	if (env.MEDIA !== undefined) {
 		const config = resolveMedia(env.MEDIA, memberObjectId(env, env.MEMBER.id));
+		if (config.origin === "https://" + env.PDS_HOSTNAME)
+			throw new Error("Media requires a separate origin");
+		if (env.MEDIA_INTENTS) env.MEDIA_INTENTS = { ...env.MEDIA_INTENTS };
 		env.MEDIA = {
+			origin: config.origin,
 			storage: env.MEDIA.storage,
 			policy: config.policy,
 			clientId: config.clientId,
