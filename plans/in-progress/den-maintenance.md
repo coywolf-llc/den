@@ -474,7 +474,9 @@ All 57 planted faults below were applied separately to production source. Each n
 
 ## Publication and withdrawal of managed pictures · 2026-12-30 UTC
 
-Tested in Den, not merged. Steps 4a and 4b were built on PR 25 at `6912edf016fc0ed4ed3e8793fc9b92a6e9a1ca02`, 80 commits after the Cirrus PDS 0.20.2 base `758b7bd8b8df0791cbfca164e264b5eed9822e53`. Node 26.15.1 and pnpm 11.24.0 produced a local PDS entry with SHA-256 `3490fd6ac0041956f00bde08aeb12db487baa90341d53ac037e9bfbf99caf3d1`.
+[PR 26](https://github.com/coywolf-llc/den/pull/26) merged atomic publication, public reads and withdrawal of managed pictures at `cf0072383cfa15342a3be54fed215a5657f41f3b` on 2026-12-30 03:26:40 UTC. GitHub Actions [test](https://github.com/coywolf-llc/den/actions/runs/52670546507/job/163000522635) and [e2e](https://github.com/coywolf-llc/den/actions/runs/52670546519/job/163000522688) both passed on tested head `e8428fc906056184e635bd24731309465cb378e9`.
+
+Steps 4a and 4b were built on PR 25 at `6912edf016fc0ed4ed3e8793fc9b92a6e9a1ca02`, 80 commits after the Cirrus PDS 0.20.2 base `758b7bd8b8df0791cbfca164e264b5eed9822e53`. Node 26.15.1 and pnpm 11.24.0 produced a local PDS entry with SHA-256 `3490fd6ac0041956f00bde08aeb12db487baa90341d53ac037e9bfbf99caf3d1`.
 
 ### Files in this change
 
@@ -611,3 +613,63 @@ Run from the worktree root, one check at a time. The common environment was `CI=
 The first full PDS run exited 1 with 646 passes and a timeout during grant eviction. `pnpm --dir packages/pds exec vitest run test/member-grants.test.ts --maxWorkers=1` passed all 23 alone, exit 0. The pair reproduced with `pnpm --dir packages/pds exec vitest run test/member-publish.test.ts test/member-grants.test.ts --maxWorkers=1 -t 'leaves the member without|retires a rotated successor'` at exit 1. The original compatibility fixture shared the grant test's account. Using an independent directory entry made the same pair pass at exit 0 without changing the grant test or its timeout.
 
 The full and focused runs logged 114 and 63 workerd exception messages respectively, including deliberately refused writes and SQL interruptions. Each logged one RPC disposal warning, also observed on PR 25. Vitest reported no unhandled errors. The tests use generated accounts, local workerd and local storage. No browser, end-to-end suite, hosted deployment, real bucket, external client or multi-host recovery exercise was run. The PR 25 merge and run results above came from the supplied merge record.
+
+## Live managed picture limits and usage · 2026-12-30 UTC
+
+The base is PR 26 at `cf0072383cfa15342a3be54fed215a5657f41f3b`, 82 commits ahead of the Cirrus PDS 0.20.2 base `758b7bd8b8df0791cbfca164e264b5eed9822e53`. The PR 26 merge and GitHub Actions results above come from the supplied merge record.
+
+### Host contract
+
+The [owner instructions](../../.changeset/den-member-media-limits.md) and [upload setup](../../.changeset/den-member-media.md) cover the new limits. This supersedes the PR 25 requirement to match every limit at startup.
+
+- The host selects the member from its trusted directory on each request. The [Worker](../../packages/pds/src/account-routing.ts) copies the settings before its first await. The proof still binds the member, client, policy, placement, origin, per-file bytes, pixels, stages and collection batch size. Keep the account namespace and its media RPC private.
+- Both `maxBytes` and `maxObjects` are required. Each accepts the exact string `"unlimited"` or a positive safe integer through 2^40 bytes or 1,000,000 files respectively. The [configuration validator](../../packages/pds/src/member-media-storage.ts) checks both independently on each side. The [upload handler](../../packages/pds/src/member-media.ts) supplies only these two settings from the confirmed member with each reservation. No HTTP field supplies them.
+- Each reservation uses its own request's snapshot, even when an administrator changes a setting while the body is arriving. Two overlapping requests can therefore have different allowances. The [account transaction](../../packages/pds/src/member-media-store.ts) validates the supplied settings, checks the current charge and adds the new file, bytes and stage atomically. An accepted reservation remains valid after a change. The count and byte total must fit in safe integers even when unlimited.
+- Lowering either allowance stops new charges that would exceed it. A charged CID still follows the usual grant, stage and integrity checks on retry. Publication, editing, reads, retention and collection never consult the remaining allowance. A reservation stays charged until confirmed deletion.
+- The [package entry](../../packages/pds/src/index.ts) exports `readMemberMediaUsage(member)` for the authorized host. One SQL statement returns `usedBytes`, `usedObjects`, `activeStages` (unexpired intents) and `pendingDeletes` (files claimed for deletion awaiting confirmation, including failed deletes). Totals include in-flight writes and unconfirmed deletes. Two drafts can share one file. A failed confirmation, missing ledger row, SQL error or invalid total rejects the read. There is no public route or bucket read.
+
+### Planted faults for live limits
+
+Each row gives a test title or unique title fragment in [member-media.test.ts](../../packages/pds/test/member-media.test.ts) or [member-publish.test.ts](../../packages/pds/test/member-publish.test.ts). The tests use synthetic directory rows in `test/fixtures/pds-worker/members.ts` and the signed request helper in `test/member-approval.ts`, both under `packages/pds/`.
+
+| Fault                                                                  | Test                                    | Assertion                                                                           |
+| ---------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------- |
+| Put the object count back in the proof                                 | raises the file count                   | The second file returns 200 after the raise.                                        |
+| Put the byte allowance back in the proof                               | lowers the byte allowance               | A new file returns 429 after the cut.                                               |
+| Hide a public picture after a cut                                      | keeps pictures readable                 | The published CID still redirects with 307.                                         |
+| Reapply the lower byte allowance to a charged CID                      | lowers the byte allowance               | The same upload returns 200 and there is only one PUT.                              |
+| Default missing bytes to unlimited                                     | requires every limit                    | Omitting `maxBytes` returns 503.                                                    |
+| Allow unlimited file size                                              | requires every limit                    | Snapshot validation throws for `maxFileBytes`.                                      |
+| Skip both charges under unlimited                                      | counts unlimited usage                  | Two drafts report 67 bytes, one file and two active stages.                         |
+| Ignore the winner's bytes in a concurrent upload                       | charges overlapping uploads             | The winner returns 200 and the slower upload returns 429.                           |
+| Use the URL's byte allowance or the header's file allowance separately | rejects client quota overrides          | A signed upload with overrides returns 429 and `MediaQuota`.                        |
+| Drop client ID, policy or placement separately                         | binds client, policy, placement         | The proof input equals the complete fixed configuration including all three fields. |
+| Return zeros after a SQL failure                                       | rejects a failed usage read             | The read rejects while the stage table is unavailable.                              |
+| Use the account's startup allowance                                    | raises the file count                   | After the raise, the second upload returns 200.                                     |
+| Skip validation in the account                                         | revalidates both allowances             | The private reservation rejects malformed limits and leaves usage unchanged.        |
+| Let bytes or count overflow separately                                 | keeps unlimited usedBytes / usedObjects | Reaching the largest safe integer succeeds, then another file returns 429.          |
+| Share a mutable settings object with the host                          | through a concurrent change             | The earlier request returns 200, the later one 429 and the reservation settles.     |
+| Return the RPC row directly                                            | counts unlimited usage                  | The host result has no `Symbol.dispose`.                                            |
+
+### Offline checks for live limits
+
+Node 26.15.1 and pnpm 11.24.0 produced PDS entry SHA-256 `c21b7fe403287edca59e8a3b93987f97fc698d933c102034e69fa16571bc10ee`. The built declaration for `readMemberMediaUsage` contains exactly four numeric fields. The original RPC result also carried a disposal method. The Worker disposes it and returns plain data.
+
+The first focused run on PR 26 exited 1 with 11 failures and 87 passes. A raise, a cut and a public read after a cut each returned 503. All 20 distinct faults above were applied separately. Each named assertion failed with exit 1 under the focused Vitest command restricted to the relevant file and title. The file hash matched its original value after each restoration.
+
+Ran checks serially with `CI=true npm_config_offline=true pnpm_config_offline=true pnpm_config_workspace_concurrency=1 VITEST_MAX_WORKERS=1 WRANGLER_SEND_METRICS=false` and temporary npm and Wrangler directories. The first workspace test stopped at a sandbox denial of the conformance suite's deliberate cross-origin fetch to `elsewhere.test`. There was no process exit code. The successful repeat used a temporary Node preload to reject non-loopback HTTP fetches before DNS, including that request and four from the local reference suite. The CLI fixture passed all 12 tests separately under the same restriction. No test files were excluded from the workspace command.
+
+| Command                                                                                                        | Exit | Result                                              |
+| -------------------------------------------------------------------------------------------------------------- | ---: | --------------------------------------------------- |
+| `pnpm build`                                                                                                   |    0 | Workspace build                                     |
+| `pnpm check`                                                                                                   |    0 | Package validation                                  |
+| `pnpm test` with offline preload                                                                               |    0 | 1,259 tests including 659 PDS and 172 PDS CLI tests |
+| `pnpm --dir packages/pds exec vitest run test/member-media.test.ts test/member-publish.test.ts --maxWorkers=1` |    0 | 54 upload and 46 publication tests                  |
+| `pnpm knip`                                                                                                    |    0 | Vite ignore hint and Node deprecation warning       |
+| `pnpm --dir packages/pds exec tsc --noEmit --pretty false`                                                     |    2 | Same eight diagnostics as PR 26                     |
+| `pnpm --dir packages/pds exec tsc --noEmit -p test --pretty false`                                             |    2 | Same 44 diagnostics as PR 26                        |
+| `diff -u` on both pairs of compiler logs                                                                       |    0 | Complete diagnostics identical                      |
+| `pnpm exec prettier --check` on all 13 changed paths                                                           |    0 | Source, tests, changesets and documents             |
+| `git diff --check`                                                                                             |    0 | No whitespace errors                                |
+
+The workspace and focused logs contain 142 and 70 workerd exception messages respectively, including deliberately rejected RPC calls and failed SQL reads. Each also contains the RPC disposal warning seen on PR 26. Vitest reported no unhandled errors. No browser, end-to-end suite, external client, live bucket, hosted checks, deployment or release was exercised.

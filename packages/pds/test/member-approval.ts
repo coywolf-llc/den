@@ -155,7 +155,7 @@ export async function approval(
 		target = row,
 		body?: object,
 		proxy?: string,
-		raw?: { data: BodyInit; type: string },
+		raw?: { data: BodyInit; type: string; headers?: Record<string, string> },
 	) {
 		const url = "https://" + target.PDS_HOSTNAME + path;
 		const method = body || raw ? "POST" : "GET";
@@ -181,6 +181,7 @@ export async function approval(
 				method,
 				body: raw?.data ?? (body && JSON.stringify(body)),
 				headers: {
+					...raw?.headers,
 					...(proxy && { "atproto-proxy": proxy }),
 					...(body && { "Content-Type": "application/json" }),
 					...(raw && { "Content-Type": raw.type }),

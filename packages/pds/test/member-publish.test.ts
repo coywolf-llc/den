@@ -1032,6 +1032,34 @@ it("records exactly the visible picture CIDs in the committed firehose row", asy
 	]);
 });
 
+it("keeps pictures readable, publishable and editable below usage without a restart", async () => {
+	const a = member(47);
+	const { create, upload, send } = await publisher(a);
+	const first = await upload();
+	const next = await upload(second, "next");
+	const rkey = now();
+	await success(await create(rkey, first));
+	a.MEDIA.limits.maxBytes = 1;
+	a.MEDIA.limits.maxObjects = 1;
+	expect((await read(a, first.ref.$link)).status).toBe(307);
+	expect(await readMemberPicture(a, first.ref.$link, allow)).toMatchObject({
+		bytes: png,
+	});
+	await success(await create(now(), next));
+	await success(
+		await send("putRecord", {
+			collection,
+			rkey,
+			record: { ...post(first), text: "edited" },
+		}),
+	);
+	expect(await collectMemberMedia(a)).toEqual({ deleted: 0, failed: 0 });
+	expect(await (await read(a)).json()).toEqual({
+		cids: [first.ref.$link, next.ref.$link].sort(),
+	});
+	expect((await snapshot(a)).files).toHaveLength(2);
+});
+
 it("keeps a public file after lowering the quota and restarting", async () => {
 	const a = member(45);
 	const { create, upload } = await publisher(a);

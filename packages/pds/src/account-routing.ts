@@ -165,6 +165,13 @@ export function assertStandalone(ctx: DurableObjectState) {
 		throw new Error("Missing member configuration");
 }
 
+// Only the two allowances may change between requests to a running object.
+export function mediaProof(media: MemberMedia, id: DurableObjectId) {
+	const config = resolveMedia(media, id);
+	const { maxBytes, maxObjects, ...limits } = config.limits;
+	return { ...config, limits };
+}
+
 // The Worker and object resolve their own copies of the active directory row.
 // Compare the complete signing and authentication configuration on private RPC.
 // Only the public owner record is durable.
@@ -181,7 +188,7 @@ async function proof(env: MemberEnv, record: Owner) {
 				? []
 				: [env.OAUTH_MAX_GRANT_SECONDS]),
 			...(env.MEDIA
-				? [resolveMedia(env.MEDIA, memberObjectId(env, record.id))]
+				? [mediaProof(env.MEDIA, memberObjectId(env, record.id))]
 				: []),
 		]),
 	);

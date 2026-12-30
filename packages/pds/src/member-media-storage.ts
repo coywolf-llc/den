@@ -106,11 +106,12 @@ export function createMemberMediaStorage(
 const ceilings = {
 	maxFileBytes: 2_000_000,
 	maxPixels: 32_000_000,
-	maxBytes: 2 ** 40,
-	maxObjects: 1_000_000,
 	maxStages: 16,
 	collectionLimit: 20,
 };
+
+type Allowance = number | "unlimited";
+export type MediaQuota = { maxBytes: Allowance; maxObjects: Allowance };
 
 export interface MemberMedia {
 	/** Canonical HTTPS origin dedicated to public files. */
@@ -118,7 +119,25 @@ export interface MemberMedia {
 	storage: MemberMediaStorage;
 	clientId: string;
 	policy: 1;
-	limits: Record<keyof typeof ceilings, number>;
+	limits: Record<keyof typeof ceilings, number> & MediaQuota;
+}
+
+function checkedLimit(value: number, ceiling: number) {
+	if (!Number.isSafeInteger(value) || value < 1 || value > ceiling)
+		throw new Error("Invalid member media limit");
+	return value;
+}
+
+// Validate both the directory snapshot and the private reservation RPC.
+export function mediaQuota({ maxBytes, maxObjects }: MediaQuota): MediaQuota {
+	return {
+		maxBytes:
+			maxBytes === "unlimited" ? maxBytes : checkedLimit(maxBytes, 2 ** 40),
+		maxObjects:
+			maxObjects === "unlimited"
+				? maxObjects
+				: checkedLimit(maxObjects, 1_000_000),
+	};
 }
 
 // Canonicalize both independently resolved rows, including every limit.
@@ -136,10 +155,7 @@ export function resolveMedia(media: MemberMedia, id: DurableObjectId) {
 		throw new Error("Invalid member media configuration");
 	const limits = { ...ceilings };
 	for (const name of Object.keys(ceilings) as Array<keyof typeof ceilings>) {
-		const value = media.limits[name];
-		if (!Number.isSafeInteger(value) || value < 1 || value > ceilings[name])
-			throw new Error("Invalid member media limit");
-		limits[name] = value;
+		limits[name] = checkedLimit(media.limits[name], ceilings[name]);
 	}
 	const { origin } = media;
 	if (
@@ -153,7 +169,7 @@ export function resolveMedia(media: MemberMedia, id: DurableObjectId) {
 		placement,
 		policy: media.policy,
 		clientId: media.clientId,
-		limits,
+		limits: { ...limits, ...mediaQuota(media.limits) },
 		origin,
 	};
 }

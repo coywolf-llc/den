@@ -4,7 +4,11 @@ export {
 	type MemberMedia,
 	type MemberMediaStorage,
 } from "./member-media-storage";
-export { collectMemberMedia, readMemberPicture } from "./member-media";
+export {
+	collectMemberMedia,
+	readMemberMediaUsage,
+	readMemberPicture,
+} from "./member-media";
 export {
 	pollMemberAppView,
 	type MemberPoll,

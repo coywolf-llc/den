@@ -124,13 +124,13 @@ export async function uploadMemberPicture(
 			const cid = await pictureCid(bytes);
 			checkDeadline();
 			if (cid !== approval.cid) throw new UploadError("UnapprovedPicture");
-			// The reservation and settlement transactions also check the grant.
-			const reservation = await store.reserve(grant, {
-				cid,
-				mime,
-				size: bytes.length,
-				intent,
-			});
+			// Only the confirmed Worker's snapshot sets this request's allowance.
+			// Settlement and retries of a charged CID never reapply it.
+			const reservation = await store.reserve(
+				grant,
+				{ cid, mime, size: bytes.length, intent },
+				{ maxBytes: limits.maxBytes, maxObjects: limits.maxObjects },
+			);
 			if ("error" in reservation) throw new UploadError(reservation.error);
 			checkDeadline();
 			const { file, write } = reservation;
@@ -165,6 +165,19 @@ export async function uploadMemberPicture(
 			uploadStatus[error],
 		);
 	}
+}
+
+/** Trusted host only. A failed ledger read rejects the whole snapshot. */
+export function readMemberMediaUsage(member: MemberEnv) {
+	return bounded(async (signal) => {
+		const env = await bindMember(member);
+		if (!env.MEDIA) throw new Error("Member media unavailable");
+		using store = await mediaStore(env);
+		signal.throwIfAborted();
+		using usage = await store.usage();
+		const { usedBytes, usedObjects, activeStages, pendingDeletes } = usage;
+		return { usedBytes, usedObjects, activeStages, pendingDeletes };
+	});
 }
 
 /** Trusted scheduler only. One member per call, never a bucket scan. */
