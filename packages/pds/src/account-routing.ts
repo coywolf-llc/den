@@ -3,8 +3,12 @@ import { validMaxGrantSeconds } from "@coywolf/den-oauth-provider";
 import { getSigningKeypair } from "./service-auth";
 import type { PDSEnv } from "./types";
 import type { AccountDurableObject } from "./account-do";
+import { resolveMedia, type MemberMedia } from "./member-media-storage";
 
 export interface MemberEnv extends PDSEnv {
+	MEDIA?: MemberMedia;
+	/** Trusted host approval for this request's derivative and draft. */
+	MEDIA_APPROVAL?: { cid: string; intent: string };
 	MEMBER: {
 		id: string;
 		active: boolean;
@@ -16,7 +20,34 @@ export interface MemberEnv extends PDSEnv {
 type Placement = Pick<PDSEnv, "ACCOUNT" | "DATA_LOCATION">;
 type Account = DurableObjectStub<AccountDurableObject>;
 const selected = Symbol("confirmed account");
-type Bound = MemberEnv & { [selected]: Account };
+const confirmation = Symbol("member confirmation");
+type Bound = MemberEnv & { [selected]: Account; [confirmation]: Uint8Array };
+
+export function mediaStore(env: PDSEnv) {
+	return getAccountDO(env).media((env as Bound)[confirmation]);
+}
+
+export function hasMemberMedia(
+	env: PDSEnv,
+): env is MemberEnv & { MEDIA: MemberMedia } {
+	return "MEMBER" in env && (env as MemberEnv).MEDIA !== undefined;
+}
+
+export function snapshotMember(input: MemberEnv): MemberEnv {
+	const env = { ...input, MEMBER: { ...input.MEMBER } };
+	if (env.MEDIA !== undefined) {
+		const config = resolveMedia(env.MEDIA, memberObjectId(env, env.MEMBER.id));
+		env.MEDIA = {
+			storage: env.MEDIA.storage,
+			policy: config.policy,
+			clientId: config.clientId,
+			limits: config.limits,
+		};
+		if (env.MEDIA_APPROVAL) env.MEDIA_APPROVAL = { ...env.MEDIA_APPROVAL };
+	}
+	if (env.RELAY) env.RELAY = { ...env.RELAY };
+	return env;
+}
 
 function namespace(env: Placement) {
 	return env.DATA_LOCATION === "eu"
@@ -108,7 +139,12 @@ function owner(env: MemberEnv) {
 		env.BLOBS
 	)
 		throw new Error("Invalid member configuration");
-	return memberIdentity(env);
+	const identity = memberIdentity(env);
+	const placement =
+		env.MEDIA === undefined
+			? undefined
+			: resolveMedia(env.MEDIA, memberObjectId(env, identity.id)).placement;
+	return { ...identity, placement };
 }
 
 type Owner = ReturnType<typeof owner>;
@@ -134,6 +170,9 @@ async function proof(env: MemberEnv, record: Owner) {
 			...(env.OAUTH_MAX_GRANT_SECONDS === undefined
 				? []
 				: [env.OAUTH_MAX_GRANT_SECONDS]),
+			...(env.MEDIA
+				? [resolveMedia(env.MEDIA, memberObjectId(env, record.id))]
+				: []),
 		]),
 	);
 	return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -165,6 +204,9 @@ export async function initializeMember(
 		prior.host !== next.host ||
 		prior.keyGeneration !== next.keyGeneration ||
 		prior.publicKey !== next.publicKey ||
+		(prior.placement !== undefined &&
+			(prior.placement.owner !== next.placement?.owner ||
+				prior.placement.namespace !== next.placement?.namespace)) ||
 		!Number.isSafeInteger(prior.handleRevision) ||
 		prior.handleRevision > next.handleRevision ||
 		(prior.handleRevision === next.handleRevision &&
@@ -172,18 +214,38 @@ export async function initializeMember(
 	) {
 		throw new Error("Account owner conflict");
 	}
-	if (!prior || prior.handleRevision !== next.handleRevision)
+	// An older build could have rewritten the owner on a handle change
+	// without preserving the placement. The media ledger must still agree.
+	if (
+		prior &&
+		!prior.placement &&
+		ctx.storage.sql
+			.exec(
+				"SELECT 1 FROM sqlite_schema WHERE type='table' AND name='member_media'",
+			)
+			.toArray().length &&
+		(!next.placement ||
+			ctx.storage.sql
+				.exec("SELECT placement FROM member_media WHERE id=1")
+				.one().placement !== next.placement.namespace)
+	)
+		throw new Error("Account owner conflict");
+	if (
+		!prior ||
+		prior.handleRevision !== next.handleRevision ||
+		(!prior.placement && next.placement)
+	)
 		ctx.storage.kv.put(ownerKey, next);
 	return proof(env, next);
 }
 
 export async function bindMember(input: MemberEnv): Promise<Bound> {
 	// Snapshot the caller's selection before yielding to any other request.
-	const env = { ...input, MEMBER: { ...input.MEMBER } };
-	if (env.RELAY) env.RELAY = { ...env.RELAY };
+	const env = snapshotMember(input);
 	const record = owner(env);
 	const account = stub(env, memberName(record.id));
-	if (!(await account.confirmMember(await proof(env, record))))
+	const digest = await proof(env, record);
+	if (!(await account.confirmMember(digest)))
 		throw new Error("Member unavailable");
-	return { ...env, [selected]: account };
+	return { ...env, [selected]: account, [confirmation]: digest };
 }

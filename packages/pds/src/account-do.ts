@@ -3,9 +3,13 @@ import { timingSafeEqual } from "node:crypto";
 import { validMaxGrantSeconds } from "@coywolf/den-oauth-provider";
 import {
 	assertStandalone,
+	hasMemberMedia,
 	initializeMember,
+	snapshotMember,
 	type MemberEnv,
 } from "./account-routing";
+import { initializeMedia, MemberMediaStore } from "./member-media-store";
+import { resolveMedia } from "./member-media-storage";
 import type { Repo } from "@atproto/repo";
 import { SqliteRepoStorage } from "./repo/storage";
 import { SqliteOAuthStorage } from "./oauth-storage";
@@ -43,6 +47,7 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 	#memberProof: Uint8Array | undefined;
 
 	constructor(ctx: DurableObjectState, env: PDSEnv) {
+		if ("MEMBER" in env) env = snapshotMember(env as MemberEnv);
 		super(ctx, env);
 
 		// Validate required environment variables at startup
@@ -87,8 +92,14 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 					this.env.INITIAL_ACTIVE === "true" ||
 					this.env.INITIAL_ACTIVE === "1";
 
-				this.storage = new SqliteRepoStorage(this.ctx.storage);
+				const media = hasMemberMedia(this.env) ? this.env.MEDIA : undefined;
+				this.storage = new SqliteRepoStorage(this.ctx.storage, !!media);
 				this.storage.initSchema(initialActive);
+				if (media)
+					initializeMedia(
+						this.ctx.storage,
+						resolveMedia(media, this.ctx.id).placement.namespace,
+					);
 				this.accountStore = new AccountStore(this.ctx.storage.sql);
 				this.accountStore.initSchema();
 				this.oauthStorage = new SqliteOAuthStorage(this.ctx.storage);
@@ -174,6 +185,13 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 	async repo(): Promise<RepoFacet> {
 		await this.ensureStorageInitialized();
 		return this.repoFacet!;
+	}
+
+	async media(proof: Uint8Array): Promise<MemberMediaStore> {
+		if (!hasMemberMedia(this.env) || !this.confirmMember(proof))
+			throw new Error("Unconfirmed media placement");
+		await this.ensureStorageInitialized();
+		return new MemberMediaStore(this.ctx.storage, this.env.DID, this.env.MEDIA);
 	}
 
 	/**

@@ -252,6 +252,7 @@ export class RepoFacet extends RpcTarget {
 	// in turn with imports and other changes to the head. Uploads do not wait
 	// for this: an upload that stays staged is still reported as missing.
 	private async completeBlobIndex(): Promise<void> {
+		if (this.storage.managedMedia) return;
 		if (this.storage.hasCurrentBlobIndex()) return;
 		await this.write(() => this.engine.ensureBlobIndex());
 	}
