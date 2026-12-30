@@ -20,7 +20,7 @@ export class MemberTest extends AccountDurableObject {
 		const isolated = rows.map(evidenceMember);
 		const reviewed = rows.map(reviewMember);
 		const pictures = [];
-		for (let i = 0; i < 18; i++) {
+		for (let i = 0; i < 31; i++) {
 			const source = rows.find((row) =>
 				ctx.id.equals(memberObjectId(row, "media-" + i + "-" + row.MEMBER.id)),
 			);
@@ -102,13 +102,16 @@ export function mediaMember(
 	group = 0,
 ) {
 	const id = "media-" + group + "-" + source.MEMBER.id;
-	const host = `${id}.invalid` as const;
+	// Group 19 restores a group 18 archive into a separate object.
+	const host =
+		`${group === 19 ? "media-18-" + source.MEMBER.id : id}.invalid` as const;
 	return {
 		...source,
 		MEMBER: { ...source.MEMBER, id },
 		PDS_HOSTNAME: host,
 		HANDLE: host,
 		DID: `did:web:${host}` as const,
+		...(group === 29 ? { INITIAL_ACTIVE: "false" } : {}),
 		OAUTH_MAX_GRANT_SECONDS: 3600,
 		MEDIA: {
 			origin: "https://pictures.invalid",

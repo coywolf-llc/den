@@ -914,6 +914,7 @@ export async function importRepo(
 		);
 	}
 
+	if (hasMemberMedia(c.env)) return publicationClosed(c);
 	// Get CAR file bytes
 	const carBytes = new Uint8Array(await c.req.arrayBuffer());
 
@@ -990,6 +991,8 @@ export async function listMissingBlobs(
 	c: Context<AuthedAppEnv>,
 	accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<Response> {
+	if (hasMemberMedia(c.env))
+		return c.json({ error: "PrivateRecoveryRequired" }, 403);
 	const requested = Number(c.req.query("limit") ?? 500);
 	if (!Number.isSafeInteger(requested) || requested < 1)
 		return c.json({ error: "InvalidRequest", message: "Invalid limit" }, 400);

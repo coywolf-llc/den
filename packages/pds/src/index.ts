@@ -1,5 +1,18 @@
 // Public API
 export {
+	importMemberRepository,
+	retireMemberWriter,
+	readMemberRecovery,
+	restoreMemberPicture,
+	verifyMemberRecovery,
+} from "./member-recovery";
+export type { MemberSnapshot, MemberRecovery } from "./repo/member-import";
+export type {
+	ManifestEntry,
+	ManifestPage,
+	RecoveryCursor,
+} from "./member-recovery-store";
+export {
 	createMemberMediaStorage,
 	type MemberMedia,
 	type MemberMediaStorage,

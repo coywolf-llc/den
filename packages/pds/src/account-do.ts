@@ -18,6 +18,7 @@ import { AccountStore } from "./account/store";
 import { Firehose } from "./repo/firehose";
 import { RelaySchedule } from "./relay-schedule";
 import { RepoEngine } from "./repo/engine";
+import { checkOwner } from "./repo/member-import";
 import { RepoFacet } from "./repo/facet";
 import { getRepoCar } from "./repo/sync";
 import type { PDSEnv } from "./types";
@@ -131,6 +132,14 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 									this.env.DID,
 									media,
 								);
+							}
+						: undefined,
+					media
+						? (proof, expected) => {
+								if (!this.confirmMember(proof))
+									throw new Error("MediaUnavailable");
+								checkOwner(this.env as MemberEnv, expected);
+								return media.limits;
 							}
 						: undefined,
 				);

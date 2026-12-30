@@ -1,3 +1,4 @@
+import { initializeActivity } from "./member-activity";
 import { RpcTarget } from "cloudflare:workers";
 import { permissionsFor } from "@coywolf/den-oauth-provider";
 import {
@@ -87,7 +88,15 @@ export function initializeMedia(
 			);
 			sql.exec("UPDATE member_media SET indexedGeneration=generation");
 		}
+		if (!columns("member_media").has("retired"))
+			sql.exec(
+				"ALTER TABLE member_media ADD COLUMN retired INTEGER NOT NULL DEFAULT 0",
+			);
 		const refs = columns("record_blob");
+		if (!refs.has("issue"))
+			sql.exec("ALTER TABLE record_blob ADD COLUMN issue TEXT");
+		if (!refs.has("verified"))
+			sql.exec("ALTER TABLE record_blob ADD COLUMN verified TEXT");
 		if (!refs.has("recordCid"))
 			sql.exec("ALTER TABLE record_blob ADD COLUMN recordCid TEXT");
 		if (!refs.has("declaredSize"))
@@ -105,15 +114,13 @@ export function initializeMedia(
 			WHEN NEW.phase='ready' AND NEW.generation<>NEW.indexedGeneration BEGIN
 				UPDATE member_media SET phase='closed' WHERE id=1;
 			END;
-			CREATE TRIGGER IF NOT EXISTS member_activity AFTER UPDATE OF active ON repo_state
-			WHEN NEW.active<>OLD.active BEGIN
-				UPDATE member_media SET generation=generation+1,indexedGeneration=indexedGeneration+1 WHERE id=1;
-			END;
 		`);
+		initializeRecovery(sql);
+		initializeActivity(sql);
 		// Never infer an empty reference set for an existing repository.
 		sql.exec(
 			`INSERT OR IGNORE INTO member_media(id,placement,phase)
-			SELECT 1,?,CASE WHEN root_cid IS NULL AND rev IS NULL THEN 'ready' ELSE 'closed' END
+			SELECT 1,?,CASE WHEN active=1 AND root_cid IS NULL AND rev IS NULL THEN 'ready' ELSE 'closed' END
 			FROM repo_state WHERE id=1
 			AND NOT EXISTS(SELECT 1 FROM member_file)
 			AND NOT EXISTS(SELECT 1 FROM member_stage)`,
@@ -127,6 +134,54 @@ export function initializeMedia(
 	});
 }
 
+function initializeRecovery(sql: SqlStorage) {
+	sql.exec(`
+		CREATE TABLE IF NOT EXISTS member_recovery (
+			id INTEGER PRIMARY KEY CHECK(id=1), importId TEXT NOT NULL,
+			head TEXT NOT NULL, rev TEXT NOT NULL, generation INTEGER NOT NULL,
+			total INTEGER NOT NULL, matched INTEGER NOT NULL DEFAULT 0,
+			afterCid TEXT, afterUri TEXT, complete INTEGER NOT NULL DEFAULT 0
+		);
+		CREATE INDEX IF NOT EXISTS member_inventory ON record_blob(blobCid,recordUri);
+		CREATE TRIGGER IF NOT EXISTS member_forget_recovery AFTER UPDATE OF generation ON member_media
+		WHEN NEW.generation<>OLD.generation BEGIN
+			DELETE FROM member_recovery;
+		END;
+		CREATE TRIGGER IF NOT EXISTS member_discard_seal AFTER DELETE ON member_recovery BEGIN
+			UPDATE member_media SET phase='closed' WHERE id=1;
+		END;
+		CREATE TRIGGER IF NOT EXISTS member_retired BEFORE UPDATE OF root_cid,rev ON repo_state
+		WHEN EXISTS(SELECT 1 FROM member_media WHERE retired=1)
+		BEGIN SELECT RAISE(ABORT,'WriterRetired'); END;
+	`);
+	// An older writer can change a block or a reference before updating
+	// repo_state. Keep the entire private snapshot immutable until activation.
+	for (const table of ["blocks", "record_blob", "member_file"]) {
+		for (const action of ["INSERT", "UPDATE", "DELETE"]) {
+			const columns =
+				action !== "UPDATE"
+					? ""
+					: table === "record_blob"
+						? " OF blobCid,recordUri,recordCid,declaredMime,declaredSize,visible"
+						: table === "member_file"
+							? " OF cid,incarnation,mime,size,state"
+							: "";
+			let checked = "";
+			if (table === "member_file") {
+				const cid = action === "INSERT" ? "NEW.cid" : "OLD.cid";
+				const changed =
+					action === "UPDATE"
+						? "NEW.incarnation<>OLD.incarnation OR NEW.cid<>OLD.cid OR "
+						: "";
+				checked = ` AND (${changed}EXISTS(SELECT 1 FROM record_blob WHERE blobCid=${cid} AND verified IS NOT NULL))`;
+			}
+			sql.exec(`CREATE TRIGGER IF NOT EXISTS recovery_${table}_${action}
+				AFTER ${action}${columns} ON ${table} WHEN EXISTS(SELECT 1 FROM member_recovery)${checked}
+				BEGIN DELETE FROM member_recovery; END;`);
+		}
+	}
+}
+
 export function mediaHead(sql: SqlStorage) {
 	const row = sql
 		.exec<{
@@ -138,7 +193,7 @@ export function mediaHead(sql: SqlStorage) {
 		}>(
 			`
 		SELECT r.active,r.root_cid AS head,r.rev,m.generation,
-		  (m.phase='ready' AND m.indexedHead IS r.root_cid AND m.indexedGeneration=m.generation) AS ready
+		  (m.retired=0 AND m.phase='ready' AND m.indexedHead IS r.root_cid AND m.indexedGeneration=m.generation) AS ready
 		FROM repo_state r JOIN member_media m ON m.id=r.id WHERE r.id=1`,
 		)
 		.one();
@@ -178,7 +233,7 @@ export class MemberMediaStore extends RpcTarget {
 			this.#sql
 				.exec(
 					`SELECT 1 FROM member_media m JOIN repo_state r ON m.id=r.id
-			WHERE m.id=1 AND r.active=1 AND m.phase='ready' AND m.indexedHead IS r.root_cid AND m.indexedGeneration=m.generation`,
+			WHERE m.id=1 AND r.active=1 AND m.retired=0 AND m.phase='ready' AND m.indexedHead IS r.root_cid AND m.indexedGeneration=m.generation`,
 				)
 				.toArray().length === 1
 		);
@@ -368,6 +423,9 @@ export class MemberMediaStore extends RpcTarget {
 	// settles physical storage even if the authorizing grant just ended.
 	settle(grant: MediaGrant, file: MediaFile, intent: string): Failure | null {
 		return this.#storage.transactionSync(() => {
+			// A PUT begun before deactivation may finish during the pause.
+			// Keep it private and charged until the next active retry.
+			if (!this.#ready()) return "MediaClosed";
 			const { cid, incarnation, mime } = file;
 			if (
 				!this.#sql
@@ -509,6 +567,9 @@ export class MemberMediaStore extends RpcTarget {
 
 	deleted(file: MediaFile): boolean {
 		return this.#storage.transactionSync(() => {
+			// An already claimed, unreferenced delete can finish after a pause.
+			// Leave its claim for the active collector to confirm on retry.
+			if (!this.#ready()) return false;
 			const [removed] = this.#sql
 				.exec(
 					"DELETE FROM member_file WHERE cid=? AND incarnation=? AND state='deleting' RETURNING size",

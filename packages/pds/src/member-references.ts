@@ -1,3 +1,4 @@
+import { BytesWrapper, CidLinkWrapper } from "@atcute/cbor";
 import { isPictureCid } from "./member-media-store";
 import type { MediaFile } from "./member-media-storage";
 
@@ -13,7 +14,11 @@ function object(value: unknown): ObjectValue {
 
 // Inspect the JSON before jsonToLex can turn an envelope into a CID or
 // discard fields. Only skip a subtree once its entire shape has been checked.
-export function recordPictures(collection: string, value: unknown) {
+export function recordPictures(
+	collection: string,
+	value: unknown,
+	decoded = false,
+) {
 	const record = object(value);
 	if (record.$type !== collection) invalid();
 	const pictures = new Map<string, Picture>();
@@ -29,7 +34,9 @@ export function recordPictures(collection: string, value: unknown) {
 		if (
 			blob.$type !== "blob" ||
 			Object.keys(blob).length !== 4 ||
-			Object.keys(ref).length !== 1 ||
+			(decoded
+				? !(ref instanceof CidLinkWrapper)
+				: Object.keys(ref).length !== 1) ||
 			!isPictureCid(cid) ||
 			(mime !== "image/jpeg" && mime !== "image/png") ||
 			typeof size !== "number" ||
@@ -92,7 +99,13 @@ export function recordPictures(collection: string, value: unknown) {
 		const item = stack.pop();
 		if (typeof item === "string" && /^bafkrei[a-z2-7]{52}$/.test(item))
 			invalid();
-		if (!item || typeof item !== "object" || accepted.delete(item)) continue;
+		if (
+			!item ||
+			typeof item !== "object" ||
+			accepted.delete(item) ||
+			(decoded && item instanceof BytesWrapper)
+		)
+			continue;
 		if (
 			("$type" in item && item.$type === "blob") ||
 			"$link" in item ||

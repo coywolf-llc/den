@@ -1,3 +1,5 @@
+import { importSnapshot, type MemberSnapshot } from "./member-import";
+import type { MemberMedia } from "../member-media-storage";
 import type { MediaGrant, MemberMediaStore } from "../member-media-store";
 import {
 	writeMemberRecords,
@@ -25,7 +27,6 @@ import { SqliteRepoStorage } from "./storage";
 import { listCollectionLeaves } from "./list-records";
 import type { Sequencer, SeqEvent, CommitData } from "./sequencer";
 import {
-	containsMedia,
 	mediaClosed,
 	RecordAlreadyExistsError,
 	type ValidationStatus,
@@ -85,7 +86,7 @@ export class RepoEngine {
 	 */
 	private async ensureInitialized(): Promise<void> {
 		if (!this.initialized) {
-			await this.lock(async () => {
+			const failure = await this.lock(async () => {
 				if (this.initialized) return; // Double-check after acquiring lock
 
 				// Load signing key
@@ -96,11 +97,16 @@ export class RepoEngine {
 				if (root) {
 					this.repo = await Repo.load(this.storage, root);
 				} else {
+					// A status read must not create a root while paused. Report
+					// the refusal outside blockConcurrencyWhile to keep the DO alive.
+					if (this.storage.managedMedia && !this.storage.activeState())
+						return "MediaClosed";
 					this.repo = await Repo.create(this.storage, this.did, this.keypair);
 				}
 
 				this.initialized = true;
 			});
+			if (failure) throw new Error(failure);
 		}
 	}
 
@@ -924,6 +930,19 @@ export class RepoEngine {
 		return { seq: event.seq };
 	}
 
+	async importMember(
+		expected: MemberSnapshot,
+		car: Uint8Array,
+		limits: MemberMedia["limits"],
+	) {
+		if (!this.storage.managedMedia) throw new Error(mediaClosed);
+		try {
+			return await importSnapshot(this.storage, expected, car, limits);
+		} finally {
+			this.invalidate();
+		}
+	}
+
 	/**
 	 * Import a repo from a CAR file. Used for account migration —
 	 * importing an existing repository from another PDS.
@@ -933,6 +952,7 @@ export class RepoEngine {
 		rev: string;
 		cid: string;
 	}> {
+		if (this.storage.managedMedia) throw new Error(mediaClosed);
 		// Check if account is active - only allow imports on deactivated accounts
 		const isActive = await this.storage.getActive();
 		const existingRoot = await this.storage.getRoot();
@@ -962,8 +982,6 @@ export class RepoEngine {
 		const collections = new Set<string>();
 		const references = new Map<string, string[]>();
 		for await (const { collection, rkey, record } of candidate.walkRecords()) {
-			if (this.storage.managedMedia && containsMedia(record))
-				throw new Error(mediaClosed);
 			collections.add(collection);
 			const cids = extractBlobCids(record);
 			if (cids.length)
@@ -1025,7 +1043,7 @@ export class RepoEngine {
 		await this.storage.destroy();
 
 		// Clear blob tracking tables
-		this.storage.clearBlobTracking();
+		if (!this.storage.managedMedia) this.storage.clearBlobTracking();
 
 		// Reset in-memory repo reference so it gets reinitialized on next access
 		this.repo = null;

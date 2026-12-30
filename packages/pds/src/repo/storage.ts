@@ -1,3 +1,4 @@
+import { activateMember } from "../member-recovery-store";
 import { CID } from "@atproto/lex-data";
 import { BlockMap, type CommitData } from "@atproto/repo";
 import { ReadableBlockstore, type RepoStorage } from "@atproto/repo";
@@ -266,9 +267,10 @@ export class SqliteRepoStorage
 			this.durable.transactionSync(() => {
 				const row = this.sql
 					.exec(
-						`SELECT root_cid,rev,phase,indexedHead FROM repo_state JOIN member_media USING(id) WHERE id=1`,
+						`SELECT active,root_cid,rev,phase,indexedHead FROM repo_state JOIN member_media USING(id) WHERE id=1`,
 					)
 					.one();
+				if (row.active !== 1) throw new Error("MediaClosed");
 				if (row.root_cid !== null || row.rev !== null || commit.prev !== null)
 					throw new Error("InvalidSwap");
 				this.writeMemberBlocks(commit);
@@ -351,6 +353,18 @@ export class SqliteRepoStorage
 	 * Clear all data (for testing).
 	 */
 	async destroy(): Promise<void> {
+		if (this.managedMedia) {
+			this.durable.transactionSync(() => {
+				if (this.activeState() !== false) throw new Error("AccountActive");
+				this.sql.exec(
+					"DELETE FROM blocks; DELETE FROM collections; DELETE FROM imported_blobs; DELETE FROM record_blob",
+				);
+				this.sql.exec(
+					"UPDATE repo_state SET root_cid=NULL,rev=NULL,blob_index=0 WHERE id=1",
+				);
+			});
+			return;
+		}
 		this.sql.exec("DELETE FROM blocks");
 		this.sql.exec(
 			"UPDATE repo_state SET root_cid = NULL, rev = NULL WHERE id = 1",
@@ -386,6 +400,10 @@ export class SqliteRepoStorage
 	 * Set the activation state of the account.
 	 */
 	async setActive(active: boolean): Promise<void> {
+		if (active && this.managedMedia) {
+			this.durable.transactionSync(() => activateMember(this.sql));
+			return;
+		}
 		this.sql.exec(
 			"UPDATE repo_state SET active = ? WHERE id = 1",
 			active ? 1 : 0,
