@@ -1,4 +1,5 @@
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
+import { validMaxGrantSeconds } from "@coywolf/den-oauth-provider";
 import { getSigningKeypair } from "./service-auth";
 import type { PDSEnv } from "./types";
 import type { AccountDurableObject } from "./account-do";
@@ -51,6 +52,7 @@ export function getAccountDO(env: PDSEnv): Account {
 }
 
 export function confirmed(env: PDSEnv) {
+	if (!validMaxGrantSeconds(env.OAUTH_MAX_GRANT_SECONDS)) return false;
 	return !("MEMBER" in env) || Boolean((env as Bound)[selected]);
 }
 
@@ -96,6 +98,7 @@ export function memberIdentity(env: MemberIdentity) {
 
 function owner(env: MemberEnv) {
 	if (
+		!validMaxGrantSeconds(env.OAUTH_MAX_GRANT_SECONDS) ||
 		[env.AUTH_TOKEN, env.JWT_SECRET, env.PASSWORD_HASH].some(
 			(v) => typeof v !== "string" || !v,
 		) ||
@@ -128,6 +131,9 @@ async function proof(env: MemberEnv, record: Owner) {
 			env.AUTH_TOKEN,
 			env.PASSWORD_HASH,
 			env.EMAIL ?? null,
+			...(env.OAUTH_MAX_GRANT_SECONDS === undefined
+				? []
+				: [env.OAUTH_MAX_GRANT_SECONDS]),
 		]),
 	);
 	return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));

@@ -46,6 +46,8 @@ export interface PDSEnv {
 	HANDLE: string;
 	/** Public hostname of the PDS */
 	PDS_HOSTNAME: string;
+	/** Fixed OAuth grant lifetime in whole seconds from first issue (minimum 3600). */
+	OAUTH_MAX_GRANT_SECONDS?: number;
 	/** Bearer token for write operations */
 	AUTH_TOKEN: string;
 	/** Private signing key (hex-encoded) */

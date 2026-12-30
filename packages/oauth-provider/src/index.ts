@@ -52,6 +52,8 @@ export {
 	buildTokenResponse,
 	extractAccessToken,
 	isTokenValid,
+	grantEnd,
+	validMaxGrantSeconds,
 	generateRandomToken,
 	ACCESS_TOKEN_TTL,
 	REFRESH_TOKEN_TTL,

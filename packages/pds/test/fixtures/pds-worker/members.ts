@@ -17,6 +17,7 @@ export class MemberTest extends AccountDurableObject {
 		const reviewed = rows.map(reviewMember);
 		const matches = [
 			...rows,
+			...rows.map(grantMember),
 			...isolated,
 			...isolated.map(destination),
 			...reviewed,
@@ -25,6 +26,19 @@ export class MemberTest extends AccountDurableObject {
 		if (matches.length !== 1) throw new Error("Expected one directory member");
 		super(ctx, matches[0]!);
 	}
+}
+
+export function grantMember(source: MemberEnv): MemberEnv {
+	const id = "fixed-" + source.MEMBER.id;
+	const host = `${id}.invalid` as const;
+	return {
+		...source,
+		MEMBER: { ...source.MEMBER, id },
+		PDS_HOSTNAME: host,
+		HANDLE: host,
+		DID: `did:web:${host}`,
+		OAUTH_MAX_GRANT_SECONDS: source.MEMBER.id === "owner-grants" ? 3600 : 10800,
+	};
 }
 
 // A second local storage object for a migration of the same synthetic DID.

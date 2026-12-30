@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { timingSafeEqual } from "node:crypto";
+import { validMaxGrantSeconds } from "@coywolf/den-oauth-provider";
 import {
 	assertStandalone,
 	initializeMember,
@@ -45,6 +46,8 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 		super(ctx, env);
 
 		// Validate required environment variables at startup
+		if (!validMaxGrantSeconds(env.OAUTH_MAX_GRANT_SECONDS))
+			throw new Error("Invalid OAUTH_MAX_GRANT_SECONDS");
 		if (!env.SIGNING_KEY) {
 			throw new Error("Missing required environment variable: SIGNING_KEY");
 		}
