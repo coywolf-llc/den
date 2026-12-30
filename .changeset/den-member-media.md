@@ -14,7 +14,7 @@ To use private uploads for a new member, bind a private R2 bucket to the Worker.
 }
 ```
 
-Import `createMemberMediaStorage`, `memberObjectId`, `fetchMember` and `collectMemberMedia` from `@coywolf/den`. Independently construct this configuration for the selected member in the Worker and in the account object before calling `super`. Keep the namespace label and its bucket mapping permanent. Use the approved client's ID and choose all six positive whole-number limits. The values below illustrate one policy.
+Import `createMemberMediaStorage`, `memberObjectId`, `fetchMember` and `collectMemberMedia` from `@coywolf/den`. Independently construct this configuration for the selected member in the Worker and in the account object before calling `super`. Keep the namespace label and its bucket mapping permanent. Use the approved client's ID and supply all six limits. The values below illustrate one policy.
 
 ```ts
 const MEDIA = {
@@ -37,7 +37,7 @@ const MEDIA = {
 const configured = { ...member, MEDIA };
 ```
 
-Den caps these settings at 2,000,000 bytes per picture, 32,000,000 pixels, 1 TiB per member, 1,000,000 objects, 16 stages and 20 items per collection pass respectively. Keep the option in place after enrollment. Restart the object with matching settings after a limit change. Existing repositories remain closed until private re-import and verification become available.
+Use positive whole numbers up to 2,000,000 bytes per picture, 32,000,000 pixels, 1 TiB per member, 1,000,000 objects, 16 stages and 20 items per collection pass respectively. Only `maxBytes` and `maxObjects` also accept `"unlimited"` and can change on each request. Restart the object with matching settings after changing any of the other four limits. Keep the option in place after enrollment. Existing repositories remain closed until private re-import and verification become available.
 
 Register the member grant with `registerMemberGrant` before code exchange. Require DPoP and an explicit matching permission such as `blob:image/*` or `blob?accept=image%2Fpng`. The `transition:generic` scope alone is insufficient.
 

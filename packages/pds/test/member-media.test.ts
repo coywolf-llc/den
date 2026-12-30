@@ -16,20 +16,24 @@ import {
 	createMemberMediaStorage,
 	fetchMember,
 	memberObjectId,
+	readMemberMediaUsage,
 	type MemberEnv,
+	type MemberMedia,
 } from "../src/index";
 import {
 	bindMember,
 	initializeMember,
+	mediaProof,
 	mediaStore,
+	snapshotMember,
 } from "../src/account-routing";
 import { createAccessToken } from "../src/session";
 import { createServiceJwt, getSigningKeypair } from "../src/service-auth";
-import { pictureCid } from "../src/member-media-storage";
+import { pictureCid, type MediaQuota } from "../src/member-media-storage";
 
 const rows = slots(env);
 const bucket = env.BLOBS!;
-const row = (i: number, storage = bucket) =>
+const row = (i: number, storage = bucket): MemberEnv & { MEDIA: MemberMedia } =>
 	mediaMember(rows[i % 6]!, storage, Math.floor(i / 6));
 const path = "/xrpc/com.atproto.repo.uploadBlob";
 const day = 86_400_000;
@@ -124,31 +128,138 @@ it("refuses a duplicate prefix even if both directory rows agree", async () => {
 	});
 });
 
-it("compares every host limit and placement in the independent proof", async () => {
+it("binds client, policy, placement, origin and fixed limits in the independent proof", async () => {
 	const a = row(0);
 	expect((await call(a)).status).toBe(200);
-	for (const [name, n] of Object.entries(a.MEDIA.limits)) {
+	// Policy 1 is the only valid version. Also check its presence in the proof
+	// so rejecting an unknown version during validation cannot mask omission.
+	const id = account(a).id;
+	expect(mediaProof(a.MEDIA, id)).toEqual({
+		placement: { namespace: "private", owner: id.toString() },
+		clientId: a.MEDIA.clientId,
+		policy: 1,
+		origin: a.MEDIA.origin,
+		limits: {
+			maxFileBytes: 512,
+			maxPixels: 16,
+			maxStages: 4,
+			collectionLimit: 1,
+		},
+	});
+	for (const name of [
+		"maxFileBytes",
+		"maxPixels",
+		"maxStages",
+		"collectionLimit",
+	] as const) {
+		const n = a.MEDIA.limits[name];
+		const limits = { ...a.MEDIA.limits, [name]: n === 1 ? 2 : n - 1 };
+		expect(
+			(await call({ ...a, MEDIA: { ...a.MEDIA, limits } })).status,
+			name,
+		).toBe(503);
+	}
+	const storage = createMemberMediaStorage(bucket, "other", account(a).id);
+	for (const change of [
+		{ storage },
+		{ clientId: "https://other.invalid/" },
+		{ policy: 2 as 1 },
+		{ origin: "https://other.invalid" },
+	])
+		expect(
+			(await call({ ...a, MEDIA: { ...a.MEDIA, ...change } })).status,
+			Object.keys(change)[0],
+		).toBe(503);
+	expect((await call({ ...a, BLOBS: bucket })).status).toBe(503);
+});
+
+it("revalidates both allowances in the reservation transaction", async () => {
+	const a = row(104);
+	const user = identity();
+	const flow = await approval(a, user, scoped);
+	await flow.register();
+	const tokens = await flow.exchange();
+	const grant = {
+		accessToken: tokens.access_token,
+		clientId: a.MEDIA.clientId,
+		dpopJkt: (await user).dpopJkt,
+		scope: scoped,
+		end: tokens.den_grant_expires_at_ms!,
+	};
+	const picture = {
+		cid: await pictureCid(png),
+		mime: "image/png",
+		size: png.length,
+		intent: "draft",
+	};
+	using ledger = await mediaStore(await bindMember(a));
+	expect(await ledger.check(grant)).toBeNull();
+	for (const quota of [
+		{ maxBytes: "unlimited" },
+		{ maxObjects: "unlimited" },
+		{ maxBytes: 2 ** 40 + 1, maxObjects: 1 },
+		{ maxBytes: 1024, maxObjects: 1_000_001 },
+		{ maxBytes: -1, maxObjects: 1 },
+		{ maxBytes: 1024, maxObjects: "Unlimited" },
+	]) {
+		await expect(
+			Promise.resolve(ledger.reserve(grant, picture, quota as MediaQuota)),
+		).rejects.toThrow("Invalid member media limit");
+	}
+	expect((await state(a)).usedObjects).toBe(0);
+});
+
+it("requires every limit and accepts unlimited only for bytes and objects", async () => {
+	const a = row(0);
+	const ceilings = {
+		maxFileBytes: 2_000_000,
+		maxPixels: 32_000_000,
+		maxStages: 16,
+		collectionLimit: 20,
+		maxBytes: 2 ** 40,
+		maxObjects: 1_000_000,
+	};
+	for (const [name, cap] of Object.entries(ceilings)) {
+		const quota = name === "maxBytes" || name === "maxObjects";
+		const rest: Partial<MemberMedia["limits"]> = { ...a.MEDIA.limits };
+		delete rest[name as keyof typeof ceilings];
+		const status = async (limits: object) =>
+			(
+				await call({
+					...a,
+					MEDIA: { ...a.MEDIA, limits: limits as MemberMedia["limits"] },
+				})
+			).status;
+		expect(await status(rest), "missing " + name).toBe(503);
 		for (const value of [
-			n === 1 ? 2 : n - 1,
+			undefined,
+			null,
+			true,
+			"Unlimited",
+			"1",
 			0,
 			-1,
 			0.5,
 			Infinity,
-			Number.MAX_SAFE_INTEGER,
+			NaN,
+			cap + 1,
 		]) {
-			const limits = { ...a.MEDIA.limits, [name]: value };
+			expect(await status({ ...rest, [name]: value }), name + "=" + value).toBe(
+				503,
+			);
+		}
+		expect(await status({ ...rest, [name]: "unlimited" }), name).toBe(
+			quota ? 200 : 503,
+		);
+		if (quota) expect(await status({ ...rest, [name]: cap }), name).toBe(200);
+		else {
+			const limits = { ...a.MEDIA.limits, [name]: "unlimited" };
 			expect(
-				(await call({ ...a, MEDIA: { ...a.MEDIA, limits } })).status,
+				() => snapshotMember({ ...a, MEDIA: { ...a.MEDIA, limits } }),
 				name,
-			).toBe(503);
+			).toThrow("Invalid member media limit");
 		}
 	}
-	const storage = createMemberMediaStorage(bucket, "other", account(a).id);
-	for (const change of [{ storage }, { clientId: "https://other.invalid/" }])
-		expect(
-			(await call({ ...a, MEDIA: { ...a.MEDIA, ...change } })).status,
-		).toBe(503);
-	expect((await call({ ...a, BLOBS: bucket })).status).toBe(503);
 });
 
 it("pins the owner and namespace on restart", async () => {
@@ -381,6 +492,7 @@ it("reuses a verified reservation after a lost answer and a duplicate retry", as
 		usedObjects: 1,
 		usedBytes: png.length,
 	});
+	a.MEDIA.limits.maxBytes = 1;
 	const original = await upload();
 	expect(original.status).toBe(200);
 	const again = await upload();
@@ -523,9 +635,11 @@ it("charges before a late PUT and protects the writer during grace", async () =>
 
 it("admits one of two uploads racing for the last object and isolates exhaustion", async () => {
 	const { put, storage } = observe();
-	const a = row(9, storage),
+	const a = row(96, storage),
 		b = row(10, storage);
 	const { upload } = await client(a);
+	a.MEDIA.limits.maxObjects = 1;
+	a.MEDIA.limits.maxBytes = "unlimited";
 	const replies = await Promise.all([upload(), upload(second, "second")]);
 	expect(replies.filter((r) => r.ok)).toHaveLength(1);
 	const loser = replies[0]!.ok ? second : png;
@@ -533,6 +647,206 @@ it("admits one of two uploads racing for the last object and isolates exhaustion
 	expect(put).toHaveBeenCalledTimes(1);
 	expect((await state(a)).usedObjects).toBe(1);
 	expect((await (await client(b)).upload(loser)).status).toBe(200);
+});
+
+it("raises the file count on a running account", async () => {
+	const a = row(9);
+	const { upload } = await client(a);
+	expect((await upload()).status).toBe(200);
+	expect((await upload(second, "next")).status).toBe(429);
+	a.MEDIA.limits.maxObjects = 2;
+	expect((await upload(second, "next")).status).toBe(200);
+	expect((await state(a)).usedObjects).toBe(2);
+});
+
+it("charges overlapping uploads against the last available bytes", async () => {
+	const a = row(105);
+	const { upload } = await client(a);
+	a.MEDIA.limits.maxBytes = png.length + second.length - 1;
+	a.MEDIA.limits.maxObjects = "unlimited";
+	// Both pass the initial grant check. Let one settle so the writer lock
+	// cannot mask an incorrect check against stale usage in the slower request.
+	let winner;
+	const stream = new ReadableStream<Uint8Array>(
+		{
+			async pull(controller) {
+				winner = await upload(second, "winner");
+				controller.enqueue(png);
+				controller.close();
+			},
+		},
+		{ highWaterMark: 0 },
+	);
+	const slow = await upload(png, "slow", a, stream);
+	expect(winner).toMatchObject({ status: 200 });
+	expect(slow.status).toBe(429);
+	expect(await state(a)).toMatchObject({
+		usedBytes: second.length,
+		usedObjects: 1,
+	});
+});
+
+it("lowers the byte allowance on a running account and accepts a charged retry", async () => {
+	const { put, storage } = observe();
+	const a = row(97, storage);
+	const { upload } = await client(a);
+	expect((await upload()).status).toBe(200);
+	a.MEDIA.limits.maxBytes = 1;
+	expect((await upload(second, "next")).status).toBe(429);
+	expect((await upload()).status).toBe(200);
+	expect(put).toHaveBeenCalledTimes(1);
+	a.MEDIA.limits.maxBytes = png.length + second.length;
+	expect((await upload(second, "next")).status).toBe(200);
+	a.MEDIA.limits.maxObjects = 1;
+	a.MEDIA.limits.maxBytes = "unlimited";
+	expect((await upload(jpg, "last")).status).toBe(429);
+	expect((await upload(second, "next")).status).toBe(200);
+});
+
+it("keeps each request's allowance through a concurrent change and settlement", async () => {
+	const { put, storage } = observe();
+	const a = row(98, storage);
+	const { upload } = await client(a);
+	let other, during;
+	const stream = new ReadableStream<Uint8Array>(
+		{
+			async pull(controller) {
+				// The outer request has already confirmed its directory snapshot.
+				a.MEDIA.limits.maxBytes = 1;
+				other = await upload(second, "other");
+				controller.enqueue(png);
+				controller.close();
+			},
+		},
+		{ highWaterMark: 0 },
+	);
+	put.mockImplementationOnce(async (...args) => {
+		during = await readMemberMediaUsage(a);
+		return bucket.put(...args);
+	});
+	expect((await upload(png, "first", a, stream)).status).toBe(200);
+	expect(other).toMatchObject({ status: 429 });
+	expect(during).toEqual({
+		usedBytes: png.length,
+		usedObjects: 1,
+		activeStages: 1,
+		pendingDeletes: 0,
+	});
+	expect((await state(a)).files).toMatchObject([{ state: "ready" }]);
+});
+
+it("rejects client quota overrides in the upload URL and headers", async () => {
+	const a = row(99);
+	expect((await (await client(a)).upload(second, "prior")).status).toBe(200);
+	const flow = await approval(a, identity(), scoped);
+	await flow.register();
+	const tokens = await flow.exchange();
+	const cid = await pictureCid(png);
+	for (const field of ["maxBytes", "maxObjects"] as const) {
+		const limits = { ...a.MEDIA.limits, [field]: 1 };
+		const res = await flow.resource(
+			tokens,
+			path + "?maxBytes=unlimited&maxObjects=unlimited",
+			{
+				...a,
+				MEDIA: { ...a.MEDIA, limits },
+				MEDIA_APPROVAL: { cid, intent: "draft" },
+			},
+			undefined,
+			undefined,
+			{
+				data: png,
+				type: "image/png",
+				headers: { "X-Max-Bytes": "unlimited", "X-Max-Objects": "unlimited" },
+			},
+		);
+		expect(res.status, field).toBe(429);
+		expect(await res.json()).toMatchObject({ error: "MediaQuota" });
+	}
+	expect((await state(a)).usedObjects).toBe(1);
+});
+
+it("counts unlimited usage through expiry, failed deletion and collection", async () => {
+	const at = clock();
+	const { storage, remove, get } = observe();
+	const a = row(100, storage);
+	const { upload } = await client(a);
+	a.MEDIA.limits.maxBytes = a.MEDIA.limits.maxObjects = "unlimited";
+	const empty = {
+		usedBytes: 0,
+		usedObjects: 0,
+		activeStages: 0,
+		pendingDeletes: 0,
+	};
+	const initial = await readMemberMediaUsage(a);
+	expect(initial).toEqual(empty);
+	expect(Symbol.dispose in initial).toBe(false);
+	expect((await upload()).status).toBe(200);
+	expect((await upload(png, "another")).status).toBe(200);
+	const charged = { ...empty, usedBytes: png.length, usedObjects: 1 };
+	expect(await readMemberMediaUsage(a)).toEqual({
+		...charged,
+		activeStages: 2,
+	});
+	at(1);
+	expect(await readMemberMediaUsage(a)).toEqual(charged);
+	expect((await state(a)).stages).toHaveLength(2);
+	a.MEDIA.limits.maxBytes = 1;
+	at(3);
+	expect(await collectMemberMedia(a)).toEqual({ deleted: 0, failed: 0 });
+	remove.mockRejectedValueOnce(new Error("lost answer"));
+	expect(await collectMemberMedia(a)).toEqual({ deleted: 0, failed: 1 });
+	expect(await readMemberMediaUsage(a)).toEqual({
+		...charged,
+		pendingDeletes: 1,
+	});
+	expect(await collectMemberMedia(a)).toEqual({ deleted: 1, failed: 0 });
+	expect(await readMemberMediaUsage(a)).toEqual(empty);
+	expect(get).toHaveBeenCalledTimes(1);
+});
+
+it.each(["usedBytes", "usedObjects"] as const)(
+	"keeps unlimited %s within safe integers",
+	async (counter) => {
+		const a = row(counter === "usedBytes" ? 101 : 102);
+		const { upload } = await client(a);
+		a.MEDIA.limits.maxBytes = a.MEDIA.limits.maxObjects = "unlimited";
+		await runInDurableObject(account(a), async (_, ctx) => {
+			ctx.storage.sql.exec(
+				"UPDATE member_media SET " + counter + "=? WHERE id=1",
+				Number.MAX_SAFE_INTEGER - (counter === "usedBytes" ? png.length : 1),
+			);
+		});
+		expect((await upload()).status).toBe(200);
+		expect((await upload(second, "next")).status).toBe(429);
+		expect((await readMemberMediaUsage(a))[counter]).toBe(
+			Number.MAX_SAFE_INTEGER,
+		);
+		expect((await state(a)).files).toHaveLength(1);
+	},
+);
+
+it("rejects a failed usage read instead of reporting an empty account", async () => {
+	const a = row(103);
+	expect((await (await client(a)).upload()).status).toBe(200);
+	await expect(
+		readMemberMediaUsage({ ...a, MEDIA: undefined }),
+	).rejects.toThrow();
+	await runInDurableObject(account(a), async (_, ctx) => {
+		ctx.storage.sql.exec(
+			"ALTER TABLE member_stage RENAME TO unavailable_stages",
+		);
+	});
+	try {
+		await expect(readMemberMediaUsage(a)).rejects.toThrow();
+	} finally {
+		await runInDurableObject(account(a), async (_, ctx) => {
+			ctx.storage.sql.exec(
+				"ALTER TABLE unavailable_stages RENAME TO member_stage",
+			);
+		});
+	}
+	expect((await readMemberMediaUsage(a)).usedBytes).toBe(png.length);
 });
 
 it("applies the byte ceiling independently of the object count", async () => {

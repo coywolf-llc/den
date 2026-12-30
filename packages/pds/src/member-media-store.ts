@@ -1,6 +1,11 @@
 import { RpcTarget } from "cloudflare:workers";
 import { permissionsFor } from "@coywolf/den-oauth-provider";
-import type { MediaFile, MemberMedia } from "./member-media-storage";
+import {
+	mediaQuota,
+	type MediaFile,
+	type MediaQuota,
+	type MemberMedia,
+} from "./member-media-storage";
 
 const day = 86_400_000;
 export const grace = 2 * day;
@@ -223,12 +228,12 @@ export class MemberMediaStore extends RpcTarget {
 		return null;
 	}
 
-	reserve(grant: MediaGrant, picture: Picture): Reservation {
+	reserve(grant: MediaGrant, picture: Picture, quota: MediaQuota): Reservation {
 		return this.#storage.transactionSync((): Reservation => {
 			const { cid, size, mime, intent } = picture;
 			const error = this.check(grant, mime);
 			if (error) return { error };
-			const { limits } = this.#config;
+			const { maxBytes, maxObjects } = mediaQuota(quota);
 			const stageError = this.#checkStage(intent, cid);
 			if (stageError) return { error: stageError };
 			const [existing] = this.#sql
@@ -249,16 +254,25 @@ export class MemberMediaStore extends RpcTarget {
 					write: false,
 				};
 			}
-			if (size > limits.maxFileBytes) return { error: "MediaQuota" };
+			if (
+				!Number.isSafeInteger(size) ||
+				size < 1 ||
+				size > this.#config.limits.maxFileBytes
+			)
+				return { error: "MediaQuota" };
 			if (this.#otherWriter(cid)) return { error: "MediaBusy" };
+			// Even an unrestricted account must be able to report exact totals.
+			const bytes =
+				maxBytes === "unlimited" ? Number.MAX_SAFE_INTEGER : maxBytes;
+			const objects =
+				maxObjects === "unlimited" ? Number.MAX_SAFE_INTEGER : maxObjects;
 			const charged = this.#sql
 				.exec(
 					`UPDATE member_media SET usedBytes=usedBytes+?,usedObjects=usedObjects+1
-				WHERE id=1 AND usedBytes+?<=? AND usedObjects<? RETURNING 1`,
+				WHERE id=1 AND usedBytes<=? AND usedObjects<? RETURNING 1`,
 					size,
-					size,
-					limits.maxBytes,
-					limits.maxObjects,
+					bytes - size,
+					objects,
 				)
 				.toArray();
 			if (!charged.length) return { error: "MediaQuota" };
@@ -426,6 +440,28 @@ export class MemberMediaStore extends RpcTarget {
 			cids,
 			...(rows.length > limit ? { cursor: cids[cids.length - 1] } : {}),
 		};
+	}
+
+	// One statement observes the same instant for reservations, leases and
+	// claimed deletes. Expired stages no longer consume a stage slot.
+	usage() {
+		const usage = this.#sql
+			.exec<{
+				usedBytes: number;
+				usedObjects: number;
+				activeStages: number;
+				pendingDeletes: number;
+			}>(
+				`SELECT usedBytes,usedObjects,
+			(SELECT count(*) FROM member_stage WHERE expires>?) AS activeStages,
+			(SELECT count(*) FROM member_file WHERE state='deleting') AS pendingDeletes
+			FROM member_media WHERE id=1`,
+				Date.now(),
+			)
+			.one();
+		if (Object.values(usage).some((n) => !Number.isSafeInteger(n) || n < 0))
+			throw new Error("MediaUnavailable");
+		return usage;
 	}
 
 	inventory(): MediaFile[] {

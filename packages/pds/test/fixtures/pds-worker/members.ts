@@ -20,7 +20,7 @@ export class MemberTest extends AccountDurableObject {
 		const isolated = rows.map(evidenceMember);
 		const reviewed = rows.map(reviewMember);
 		const pictures = [];
-		for (let i = 0; i < 16; i++) {
+		for (let i = 0; i < 18; i++) {
 			const source = rows.find((row) =>
 				ctx.id.equals(memberObjectId(row, "media-" + i + "-" + row.MEMBER.id)),
 			);
