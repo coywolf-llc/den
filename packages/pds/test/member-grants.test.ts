@@ -1,177 +1,33 @@
 import { createExecutionContext, evictDurableObject } from "cloudflare:test";
 import {
-	ATProtoOAuthProvider,
 	generateAuthCode,
 	generateRandomToken,
-	type OAuthStorage,
+	parseScope,
 } from "@coywolf/den-oauth-provider";
-import {
-	SignJWT,
-	base64url,
-	calculateJwkThumbprint,
-	exportJWK,
-	generateKeyPair,
-} from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Secp256k1Keypair } from "@atproto/crypto";
+import { verifyServiceJwt } from "../src/service-auth";
 import {
 	fetchMember,
-	memberObjectId,
 	registerMemberGrant,
 	retireMemberGrant,
-	type MemberEnv,
 } from "../src/index";
 import { env, runInDurableObject, worker } from "./helpers";
 import { grantMember, slots } from "./fixtures/pds-worker/members";
 import { getProvider } from "../src/oauth";
 
-const member = slots(env).find((row) => row.HANDLE === "grants.test")!;
+import {
+	account,
+	approval,
+	clientId,
+	identity,
+	member,
+	redirectUri,
+	retire,
+	type Tokens,
+} from "./member-approval";
+
 const peer = slots(env)[0]!;
-const clientId = "https://client.invalid/metadata.json";
-const redirectUri = "https://client.invalid/return";
-const account = (row = member) =>
-	row.ACCOUNT.get(memberObjectId(row, row.MEMBER.id));
-const retire = (receipt: string, row = member) =>
-	retireMemberGrant(row, clientId, receipt);
-type Tokens = {
-	access_token: string;
-	refresh_token: string;
-	den_grant_expires_at_ms?: number;
-	expires_in: number;
-};
-
-async function identity() {
-	const pair = await generateKeyPair("ES256");
-	const jwk = await exportJWK(pair.publicKey);
-	return { pair, jwk, dpopJkt: await calculateJwkThumbprint(jwk) };
-}
-
-// Start with one approved code. Use the real issuer and DPoP proofs from here.
-async function approval(row = member, user = identity()) {
-	const { pair, jwk, dpopJkt } = await user;
-	const code = generateAuthCode(),
-		verifier = generateRandomToken();
-	const pending = { code, clientId, redirectUri, verifier, dpopJkt };
-	const issuer = "https://" + row.PDS_HOSTNAME;
-	const htu = issuer + "/oauth/token";
-	const codeChallenge = base64url.encode(
-		new Uint8Array(
-			await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
-		),
-	);
-	const stub = account(row);
-	using state = await stub.authStore();
-	await state.saveClient(clientId, {
-		clientId,
-		clientName: "Synthetic client",
-		redirectUris: [redirectUri],
-		tokenEndpointAuthMethod: "none",
-		cachedAt: Date.now(),
-	});
-	await state.saveAuthCode(code, {
-		clientId,
-		redirectUri,
-		codeChallenge,
-		codeChallengeMethod: "S256",
-		scope: "atproto",
-		sub: row.DID,
-		expiresAt: Date.now() + 300000,
-	});
-	async function register() {
-		const receipt = await registerMemberGrant(row, pending);
-		expect(typeof receipt).toBe("string");
-		return receipt!;
-	}
-	async function request(prior?: Tokens) {
-		const proof = await new SignJWT({ htm: "POST", htu })
-			.setIssuedAt()
-			.setJti(crypto.randomUUID())
-			.setProtectedHeader({ typ: "dpop+jwt", alg: "ES256", jwk })
-			.sign(pair.privateKey);
-		const body = prior
-			? {
-					grant_type: "refresh_token",
-					client_id: clientId,
-					refresh_token: prior.refresh_token,
-				}
-			: {
-					grant_type: "authorization_code",
-					client_id: clientId,
-					code,
-					code_verifier: verifier,
-					redirect_uri: redirectUri,
-				};
-		return new Request(htu, {
-			method: "POST",
-			headers: { "Content-Type": "application/json", DPoP: proof },
-			body: JSON.stringify(body),
-		});
-	}
-	const send = async (prior?: Tokens) =>
-		fetchMember(await request(prior), row, createExecutionContext());
-	async function exchange(prior?: Tokens) {
-		const response = await send(prior);
-		expect(response.status).toBe(200);
-		return response.json<Tokens>();
-	}
-	// Deterministically interleave an independent private RPC at the last
-	// write, after the real provider has verified the proof and previous grant.
-	async function interrupt(receipt: string, prior?: Tokens) {
-		using live = await stub.authStore();
-		let commits = 0;
-		const storage = new Proxy(live as OAuthStorage, {
-			get(target, key) {
-				if (key === "commitGrant")
-					return async (
-						...args: Parameters<NonNullable<OAuthStorage["commitGrant"]>>
-					) => {
-						commits++;
-						expect(await retire(receipt, row)).toBe(
-							prior ? "tokens" : "pending",
-						);
-						return live.commitGrant(...args);
-					};
-				return (...args: unknown[]) =>
-					Reflect.apply(Reflect.get(target, key), target, args);
-			},
-		});
-		const provider = new ATProtoOAuthProvider({
-			storage,
-			issuer,
-			dpopRequired: true,
-		});
-		const res = await provider.handleToken(await request(prior));
-		expect(commits).toBe(1);
-		expect(res.status).toBe(400);
-		expect((await res.json<{ error: string }>()).error).toBe("invalid_grant");
-	}
-	async function userinfo(tokens: Tokens) {
-		const url = issuer + "/oauth/userinfo";
-		const ath = base64url.encode(
-			new Uint8Array(
-				await crypto.subtle.digest(
-					"SHA-256",
-					new TextEncoder().encode(tokens.access_token),
-				),
-			),
-		);
-		const proof = await new SignJWT({ htm: "GET", htu: url, ath })
-			.setIssuedAt()
-			.setJti(crypto.randomUUID())
-			.setProtectedHeader({ typ: "dpop+jwt", alg: "ES256", jwk })
-			.sign(pair.privateKey);
-		return fetchMember(
-			new Request(url, {
-				headers: {
-					Authorization: "DPoP " + tokens.access_token,
-					DPoP: proof,
-				},
-			}),
-			row,
-			createExecutionContext(),
-		);
-	}
-	return { pending, register, send, exchange, interrupt, userinfo, request };
-}
 
 async function available(data: Tokens, expected: boolean, row = member) {
 	using state = await account(row).authStore();
@@ -496,4 +352,163 @@ describe("private member grant lifecycle", () => {
 		expect(await retire(b)).toBe("absent");
 		await available(tokens, false);
 	});
+});
+
+const appView = "did:web:api.bsky.app#bsky_appview";
+const chat = "did:web:api.bsky.chat#bsky_chat";
+const reads = [
+	["app.bsky.notification.listNotifications", appView],
+	["app.bsky.feed.getTimeline", appView],
+	["chat.bsky.convo.getLog", chat],
+	["chat.bsky.convo.getConvoAvailability", chat],
+] as const;
+
+describe("single RPC member grants", () => {
+	const a = grantMember(slots(env)[1]!);
+	const b = grantMember(slots(env)[2]!);
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+	for (const [method, service] of reads) {
+		const audience = service.split("#")[0]!;
+		const scope = `atproto rpc:${method}?aud=${service.replace("#", "%23")}`;
+		const direct = (lxm: string, aud = audience) =>
+			"/xrpc/com.atproto.server.getServiceAuth?" +
+			new URLSearchParams({ aud, lxm });
+		const proxy = "/xrpc/" + method;
+		const other = reads.find(
+			([name, aud]) => name !== method && aud === service,
+		)![0];
+		const write =
+			service === chat
+				? "chat.bsky.convo.sendMessage"
+				: "app.bsky.notification.updateSeen";
+
+		it(
+			method +
+				" permits only the approved read through issue, renewal and retirement",
+			async () => {
+				parseScope(scope);
+				const flow = await approval(a, identity(), scope);
+				const receipt = await flow.register();
+				const sent: string[] = [];
+				vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+					if (String(url) === "https://other.invalid/.well-known/did.json")
+						return Response.json({
+							id: "did:web:other.invalid",
+							"@context": ["https://www.w3.org/ns/did/v1"],
+							service: [
+								{
+									id: "#other",
+									type: "AtprotoAppView",
+									serviceEndpoint: "https://other.invalid",
+								},
+							],
+						});
+					sent.push(url);
+					return Response.json({
+						token: new Headers(init.headers).get("authorization")?.slice(7),
+					});
+				});
+				async function exact(tokens: Tokens) {
+					for (const path of [direct(method), proxy]) {
+						const res = await flow.resource(tokens, path);
+						expect(res.status).toBe(200);
+						const { token } = await res.json<{ token: string }>();
+						const claims = await verifyServiceJwt(token, a, audience, a.DID);
+						expect(claims.lxm).toBe(method);
+					}
+				}
+				const first = await flow.exchange();
+				await exact(first);
+				const renewed = await flow.exchange(first);
+				await exact(renewed);
+				for (const path of [
+					direct(other),
+					direct(method, "did:web:other.invalid"),
+					direct(method, audience + "#other"),
+					direct(write),
+					direct("*"),
+					direct(""),
+					direct(method, "*"),
+					"/xrpc/" + other,
+					"/xrpc/*",
+				]) {
+					expect
+						.soft((await flow.resource(renewed, path)).status, path)
+						.toBe(403);
+				}
+				expect
+					.soft(
+						(
+							await flow.resource(
+								renewed,
+								proxy,
+								a,
+								undefined,
+								"did:web:other.invalid#other",
+							)
+						).status,
+						"proxy audience",
+					)
+					.toBe(403);
+				expect
+					.soft(
+						(await flow.resource(renewed, "/xrpc/" + write, a, {})).status,
+						"service write",
+					)
+					.toBe(403);
+				expect
+					.soft(
+						(
+							await flow.resource(
+								renewed,
+								"/xrpc/com.atproto.repo.createRecord",
+								a,
+								{
+									repo: a.DID,
+									collection: "app.bsky.feed.post",
+									record: { text: "test", createdAt: new Date().toISOString() },
+								},
+							)
+						).status,
+						"record write",
+					)
+					.toBe(403);
+				for (const path of [direct(method), proxy]) {
+					expect((await flow.resource(first, path)).status).toBe(401);
+					expect((await flow.resource(renewed, path, b)).status).toBe(401);
+				}
+				expect(await retire(receipt, a)).toBe("tokens");
+				for (const path of [direct(method), proxy])
+					expect((await flow.resource(renewed, path)).status).toBe(401);
+				expect((await flow.send(renewed)).status).toBe(400);
+				expect(sent).toEqual(
+					Array(2).fill("https://" + audience.slice(8) + proxy),
+				);
+			},
+		);
+
+		it(
+			method + " withholds a signature if the grant retires during signing",
+			async () => {
+				const flow = await approval(a, identity(), scope);
+				const receipt = await flow.register();
+				const tokens = await flow.exchange();
+				const sign = Secp256k1Keypair.prototype.sign;
+				let retired = false;
+				vi.spyOn(Secp256k1Keypair.prototype, "sign").mockImplementationOnce(
+					async function (this: Secp256k1Keypair, bytes) {
+						const result = await sign.call(this, bytes);
+						retired = (await retire(receipt, a)) === "tokens";
+						return result;
+					},
+				);
+				const res = await flow.resource(tokens, direct(method));
+				expect(retired).toBe(true);
+				expect(res.status).toBe(401);
+			},
+		);
+	}
 });

@@ -1,4 +1,6 @@
 import type { Context } from "hono";
+import { isDid, isNsid } from "@atcute/lexicons/syntax";
+import { permissionsFor } from "@coywolf/den-oauth-provider";
 import { hash as bcryptHash } from "bcryptjs";
 import type { AccountDurableObject } from "../account-do";
 import { getHandle } from "./identity";
@@ -428,6 +430,28 @@ export async function getServiceAuth(
 		);
 	}
 
+	const auth = c.get("auth");
+	if (auth.method === "oauth") {
+		// The service JWT is addressed to a DID. RPC permissions name the
+		// service on that DID, just as they do on the proxy route.
+		const service =
+			aud === "did:web:api.bsky.app"
+				? aud + "#bsky_appview"
+				: aud === "did:web:api.bsky.chat"
+					? aud + "#bsky_chat"
+					: aud;
+		if (
+			!lxm ||
+			!isNsid(lxm) ||
+			!isDid(aud) ||
+			!permissionsFor(auth.scope).allowsRpc({ aud: service, lxm })
+		) {
+			return c.json(
+				{ error: "InsufficientScope", message: "Service request not granted" },
+				403,
+			);
+		}
+	}
 	try {
 		const token = await createServiceJwt({
 			iss: c.env.DID,
@@ -435,6 +459,11 @@ export async function getServiceAuth(
 			lxm,
 			keypair: await getSigningKeypair(c.env),
 		});
+		if (auth.method === "oauth" && !(await auth.current?.()))
+			return c.json(
+				{ error: "InvalidToken", message: "Grant no longer active" },
+				401,
+			);
 		return c.json({ token });
 	} catch {
 		return c.json(
