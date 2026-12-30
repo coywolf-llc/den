@@ -130,6 +130,7 @@ export function getProvider(
 	return new ATProtoOAuthProvider({
 		storage,
 		issuer,
+		maxGrantSeconds: env.OAUTH_MAX_GRANT_SECONDS,
 		dpopRequired: true,
 		enablePAR: true,
 		// Password verification for authorization

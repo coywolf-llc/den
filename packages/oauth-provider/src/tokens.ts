@@ -13,6 +13,34 @@ export const ACCESS_TOKEN_TTL = 60 * 60 * 1000;
 /** Default refresh token TTL: 90 days */
 export const REFRESH_TOKEN_TTL = 90 * 24 * 60 * 60 * 1000;
 
+/** The host supplies whole seconds. Both storage timestamps must remain exact. */
+export function validMaxGrantSeconds(seconds?: number): boolean {
+	return (
+		seconds === undefined ||
+		(Number.isSafeInteger(seconds) &&
+			seconds >= ACCESS_TOKEN_TTL / 1000 &&
+			Number.isSafeInteger(Date.now() + seconds * 1000))
+	);
+}
+
+// A dot cannot occur in a legacy base64url token. Only inspect the stored
+// credential after lookup. An older row's issuedAt may be its last rotation,
+// so it cannot establish the start of a fixed grant.
+const fixedPrefix = "den1.";
+
+export function grantEnd(
+	data: TokenData,
+	maxGrantSeconds?: number,
+): number | undefined {
+	if (!data.refreshToken.startsWith(fixedPrefix))
+		return maxGrantSeconds === undefined ? undefined : 0;
+	if (maxGrantSeconds === undefined) return data.refreshExpiresAt;
+	return Math.min(
+		data.refreshExpiresAt,
+		data.issuedAt + maxGrantSeconds * 1000,
+	);
+}
+
 /** Authorization code TTL: 5 minutes */
 export const AUTH_CODE_TTL = 5 * 60 * 1000;
 
@@ -49,6 +77,27 @@ export interface GeneratedTokens {
 	scope: string;
 	/** Subject (user DID) */
 	sub: string;
+}
+
+/** Apply the host policy to a fresh pair before its atomic publication. */
+export function limitGrant(
+	{ tokens, tokenData }: ReturnType<typeof generateTokens>,
+	maxGrantSeconds?: number,
+	prior?: TokenData,
+): boolean {
+	const end = prior
+		? grantEnd(prior, maxGrantSeconds)
+		: maxGrantSeconds === undefined
+			? undefined
+			: tokenData.issuedAt + maxGrantSeconds * 1000;
+	if (end === undefined) return true;
+	if (!(Date.now() < end)) return false;
+	tokenData.issuedAt = prior?.issuedAt ?? tokenData.issuedAt;
+	tokenData.refreshExpiresAt = end;
+	tokenData.accessExpiresAt = Math.min(tokenData.accessExpiresAt, end);
+	tokenData.refreshToken = fixedPrefix + tokenData.refreshToken;
+	tokens.refreshToken = tokenData.refreshToken;
+	return true;
 }
 
 /**

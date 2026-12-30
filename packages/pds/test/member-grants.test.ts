@@ -12,7 +12,7 @@ import {
 	exportJWK,
 	generateKeyPair,
 } from "jose";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	fetchMember,
 	memberObjectId,
@@ -20,18 +20,24 @@ import {
 	retireMemberGrant,
 	type MemberEnv,
 } from "../src/index";
-import { env, runInDurableObject } from "./helpers";
-import { slots } from "./fixtures/pds-worker/members";
+import { env, runInDurableObject, worker } from "./helpers";
+import { grantMember, slots } from "./fixtures/pds-worker/members";
+import { getProvider } from "../src/oauth";
 
 const member = slots(env).find((row) => row.HANDLE === "grants.test")!;
 const peer = slots(env)[0]!;
-const clientId = "https://client.test/metadata.json";
-const redirectUri = "https://client.test/return";
+const clientId = "https://client.invalid/metadata.json";
+const redirectUri = "https://client.invalid/return";
 const account = (row = member) =>
 	row.ACCOUNT.get(memberObjectId(row, row.MEMBER.id));
 const retire = (receipt: string, row = member) =>
 	retireMemberGrant(row, clientId, receipt);
-type Tokens = { access_token: string; refresh_token: string };
+type Tokens = {
+	access_token: string;
+	refresh_token: string;
+	den_grant_expires_at_ms?: number;
+	expires_in: number;
+};
 
 async function identity() {
 	const pair = await generateKeyPair("ES256");
@@ -138,7 +144,33 @@ async function approval(row = member, user = identity()) {
 		expect(res.status).toBe(400);
 		expect((await res.json<{ error: string }>()).error).toBe("invalid_grant");
 	}
-	return { pending, register, send, exchange, interrupt };
+	async function userinfo(tokens: Tokens) {
+		const url = issuer + "/oauth/userinfo";
+		const ath = base64url.encode(
+			new Uint8Array(
+				await crypto.subtle.digest(
+					"SHA-256",
+					new TextEncoder().encode(tokens.access_token),
+				),
+			),
+		);
+		const proof = await new SignJWT({ htm: "GET", htu: url, ath })
+			.setIssuedAt()
+			.setJti(crypto.randomUUID())
+			.setProtectedHeader({ typ: "dpop+jwt", alg: "ES256", jwk })
+			.sign(pair.privateKey);
+		return fetchMember(
+			new Request(url, {
+				headers: {
+					Authorization: "DPoP " + tokens.access_token,
+					DPoP: proof,
+				},
+			}),
+			row,
+			createExecutionContext(),
+		);
+	}
+	return { pending, register, send, exchange, interrupt, userinfo, request };
 }
 
 async function available(data: Tokens, expected: boolean, row = member) {
@@ -150,6 +182,97 @@ async function available(data: Tokens, expected: boolean, row = member) {
 		expected,
 	);
 }
+
+describe("fixed OAuth grant lifetime", () => {
+	const a = grantMember(member);
+	const b = grantMember(peer);
+	afterEach(() => vi.useRealTimers());
+
+	it("retains the first end after object eviction between renewals", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		const start = Date.now();
+		const flow = await approval(a);
+		const receipt = await flow.register();
+		const first = await flow.exchange();
+		expect(first.den_grant_expires_at_ms).toBe(start + 3_600_000);
+		vi.setSystemTime(start + 5_000);
+		const second = await flow.exchange(first);
+		await evictDurableObject(account(a));
+		vi.setSystemTime(start + 35_000);
+		const third = await flow.exchange(second);
+		expect(third.den_grant_expires_at_ms).toBe(first.den_grant_expires_at_ms);
+		expect(third.expires_in).toBe(3565);
+		expect(await retire(receipt, a)).toBe("tokens");
+	});
+
+	it("allows one winner for two member renewals and retires a lost result", async () => {
+		const flow = await approval(a);
+		const receipt = await flow.register();
+		const first = await flow.exchange();
+		const results = await Promise.all([flow.send(first), flow.send(first)]);
+		expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
+		expect((await flow.send(first)).status).toBe(400);
+		expect(await retire(receipt, a)).toBe("tokens");
+		await available(await results.find((r) => r.ok)!.json<Tokens>(), false, a);
+	});
+
+	it("keeps the second member connected at the first member's end", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		const start = Date.now();
+		const [left, right] = await Promise.all([approval(a), approval(b)]);
+		const [one, two] = await Promise.all([left.exchange(), right.exchange()]);
+		expect(two.den_grant_expires_at_ms).toBe(start + 10_800_000);
+		vi.setSystemTime(start + 3_599_000);
+		const [last, live] = await Promise.all([
+			left.exchange(one),
+			right.exchange(two),
+		]);
+		expect((await left.userinfo(last)).status).toBe(200);
+		vi.setSystemTime(start + 3_600_000);
+		const expired = await left.userinfo(last);
+		expect(expired.status).toBe(401);
+		expect((await expired.json<{ error: string }>()).error).toBe(
+			"invalid_token",
+		);
+		expect((await right.userinfo(live)).status).toBe(200);
+	});
+
+	it("uses the standalone provider setting and rejects invalid or inconsistent bindings", async () => {
+		const flow = await approval(a);
+		using store = await account(a).authStore();
+		const standalone = {
+			...env,
+			PDS_HOSTNAME: a.PDS_HOSTNAME,
+			OAUTH_MAX_GRANT_SECONDS: 7200,
+		};
+		const provider = getProvider(standalone, store);
+		const response = await provider.handleToken(await flow.request());
+		expect(response.status).toBe(200);
+		const answer = await response.json<Tokens>();
+		const data = await store.getTokenByRefresh(answer.refresh_token);
+		expect(answer.den_grant_expires_at_ms).toBe(data!.issuedAt + 7_200_000);
+		const request = new Request(
+			"https://" + a.PDS_HOSTNAME + "/.well-known/oauth-authorization-server",
+		);
+		expect(
+			(
+				await worker.fetch(request, {
+					...standalone,
+					OAUTH_MAX_GRANT_SECONDS: 0,
+				})
+			).status,
+		).toBe(503);
+		expect(
+			(
+				await fetchMember(
+					request,
+					{ ...a, OAUTH_MAX_GRANT_SECONDS: 7200 },
+					createExecutionContext(),
+				)
+			).status,
+		).toBe(503);
+	});
+});
 
 describe("private member grant lifecycle", () => {
 	it("registers exactly once with the configured owner and the exact approval", async () => {

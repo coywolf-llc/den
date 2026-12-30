@@ -21,6 +21,9 @@ import {
 	buildTokenResponse,
 	extractAccessToken,
 	isTokenValid,
+	grantEnd,
+	limitGrant,
+	validMaxGrantSeconds,
 	AUTH_CODE_TTL,
 } from "./tokens.js";
 import { renderConsentUI, renderErrorPage, getConsentUiCsp } from "./ui.js";
@@ -45,6 +48,8 @@ import type { PermissionSetResolver } from "./permission-sets.js";
  * OAuth provider configuration
  */
 export interface OAuthProviderConfig {
+	/** Maximum grant lifetime from first issuance in seconds. Requires atomic grant storage. */
+	maxGrantSeconds?: number;
 	/** OAuth storage implementation */
 	storage: OAuthStorage;
 	/** The OAuth issuer URL (e.g., https://your-pds.com) */
@@ -153,6 +158,7 @@ export async function parseRequestBody(
  * AT Protocol OAuth 2.1 Provider
  */
 export class ATProtoOAuthProvider {
+	private readonly maxGrantSeconds?: number;
 	private storage: OAuthStorage;
 	private issuer: string;
 	private dpopRequired: boolean;
@@ -285,6 +291,11 @@ export class ATProtoOAuthProvider {
 	}
 
 	constructor(config: OAuthProviderConfig) {
+		if (!validMaxGrantSeconds(config.maxGrantSeconds))
+			throw new RangeError("Invalid maxGrantSeconds");
+		if (config.maxGrantSeconds !== undefined && !config.storage.commitGrant)
+			throw new Error("maxGrantSeconds requires atomic commitGrant storage");
+		this.maxGrantSeconds = config.maxGrantSeconds;
 		this.storage = config.storage;
 		this.issuer = config.issuer;
 		this.dpopRequired = config.dpopRequired ?? true;
@@ -906,28 +917,27 @@ export class ATProtoOAuthProvider {
 		}
 
 		// Generate tokens
-		const { tokens, tokenData } = generateTokens({
+		const pair = generateTokens({
 			sub: codeData.sub,
 			clientId: codeData.clientId,
 			scope: codeData.scope,
 			dpopJkt,
 		});
 
+		if (!limitGrant(pair, this.maxGrantSeconds))
+			return oauthError("invalid_grant", "Grant expired");
 		if (this.storage.commitGrant) {
-			if (!(await this.storage.commitGrant({ code: params.code! }, tokenData)))
+			if (
+				!(await this.storage.commitGrant(
+					{ code: params.code! },
+					pair.tokenData,
+				))
+			)
 				return oauthError("invalid_grant", "Authorization no longer available");
 		} else {
-			await this.storage.saveTokens(tokenData);
+			await this.storage.saveTokens(pair.tokenData);
 		}
-
-		// Return token response
-		return new Response(JSON.stringify(buildTokenResponse(tokens)), {
-			status: 200,
-			headers: {
-				"Content-Type": "application/json",
-				"Cache-Control": "no-store",
-			},
-		});
+		return this.tokenResponse(pair);
 	}
 
 	/**
@@ -1010,18 +1020,35 @@ export class ATProtoOAuthProvider {
 			}
 		}
 
-		const { tokens, tokenData } = refreshTokens(existingData, true);
+		const pair = refreshTokens(existingData, true);
+		if (!limitGrant(pair, this.maxGrantSeconds, existingData))
+			return oauthError("invalid_grant", "Grant expired");
 
 		if (this.storage.commitGrant) {
-			if (!(await this.storage.commitGrant({ refreshToken }, tokenData)))
+			if (!(await this.storage.commitGrant({ refreshToken }, pair.tokenData)))
 				return oauthError("invalid_grant", "Refresh no longer available");
 		} else {
 			await this.storage.revokeToken(existingData.accessToken);
-			await this.storage.saveTokens(tokenData);
+			await this.storage.saveTokens(pair.tokenData);
 		}
+		return this.tokenResponse(pair);
+	}
 
-		// Return token response
-		return new Response(JSON.stringify(buildTokenResponse(tokens)), {
+	private tokenResponse({
+		tokens,
+		tokenData,
+	}: ReturnType<typeof generateTokens>) {
+		const response = buildTokenResponse(tokens);
+		const end = grantEnd(tokenData);
+		if (end !== undefined) {
+			// Include time spent waiting for the store. Never round past the end.
+			const remaining = tokenData.accessExpiresAt - Date.now();
+			if (remaining <= 0) return oauthError("invalid_grant", "Grant expired");
+			response.expires_in = Math.floor(remaining / 1000);
+			if (this.maxGrantSeconds !== undefined)
+				response.den_grant_expires_at_ms = end;
+		}
+		return new Response(JSON.stringify(response), {
 			status: 200,
 			headers: {
 				"Content-Type": "application/json",
@@ -1182,6 +1209,13 @@ export class ATProtoOAuthProvider {
 			}
 		}
 
+		// Proof verification can outlast the grant.
+		const end = grantEnd(tokenData, this.maxGrantSeconds);
+		if (
+			end !== undefined &&
+			!(Date.now() < Math.min(end, tokenData.accessExpiresAt))
+		)
+			return null;
 		return tokenData;
 	}
 

@@ -52,12 +52,12 @@ The account object checks the DID, host and active state before issuing claims. 
 
 Use `retryRelay(env, origin)` only from a trusted Worker job with independent evidence of missed delivery. A live reader may be unrelated. Use the exact configured origin, including scheme and optional port, without a trailing slash. Check delivery again before each retry. Do not expose this function on HTTP routes.
 
-| Result | Caller action |
-|---|---|
-| `requested` | Check the HTTP status. A null status means a transport failure. Even a successful response leaves receipt unconfirmed. Wait until `nextAt` (Unix milliseconds) before another attempt. |
-| `waiting` | Respect `nextAt`. The first two delays are one minute, then double up to one hour. Provider delays can be longer. |
-| `pending` | Another attempt has not completed. Do not resend. A lost completion needs independent reconciliation. |
-| Rejected call | Recheck the configured origin, account binding and active state. Treat an unknown remote outcome as unresolved. |
+| Result        | Caller action                                                                                                                                                                          |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requested`   | Check the HTTP status. A null status means a transport failure. Even a successful response leaves receipt unconfirmed. Wait until `nextAt` (Unix milliseconds) before another attempt. |
+| `waiting`     | Respect `nextAt`. The first two delays are one minute, then double up to one hour. Provider delays can be longer.                                                                      |
+| `pending`     | Another attempt has not completed. Do not resend. A lost completion needs independent reconciliation.                                                                                  |
+| Rejected call | Recheck the configured origin, account binding and active state. Treat an unknown remote outcome as unresolved.                                                                        |
 
 The [local tests](../../packages/pds/test/relay-retry.test.ts) use the Workers runtime, a mock relay and controlled time. They cover five separate objects with two origins, eviction with a hibernating reader, concurrent claims, a missing completion, an inactive account and mismatched identities. They do not establish five distinct live hosts, detection of actual relay loss, automated reconciliation after a crash, receipt, indexing or cost. The hook schedules no traffic on its own.
 
@@ -199,12 +199,12 @@ Memory during an import is the archive itself, a block index of about 11 MiB per
 
 **Media verification (`b0c1645`): sound at its core, with four defects.** Only the destination's own public object with the referenced content counts. Staged, missing, deleted, wrong and unreadable objects stay outstanding, and a read error fails the request.
 
-| Defect | Severity | Correction |
-| --- | --- | --- |
-| `pds migrate` found an older Worker only after a reset or an import had changed the destination | Medium | `30b93de` asks first, with a request that reads no media |
-| A repository imported by an earlier version has no index entries for images named by content ID alone (records from before 2023), so verification could pass with those images missing | Medium | `846779f` completes the index once, on the first status or media check, and records that it did |
-| `pds activate` ended with "All set!" and status 0 after the owner or `--yes` overrode a failed media check | Low | `1acc46f` lists the missing count, closes as activated with failed checks and exits 1 |
-| `pds status` ended with "All checks passed with warnings." and status 0 for an active account with missing media | Low | `005c4dc` fails that check |
+| Defect                                                                                                                                                                                 | Severity | Correction                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------- |
+| `pds migrate` found an older Worker only after a reset or an import had changed the destination                                                                                        | Medium   | `30b93de` asks first, with a request that reads no media                                        |
+| A repository imported by an earlier version has no index entries for images named by content ID alone (records from before 2023), so verification could pass with those images missing | Medium   | `846779f` completes the index once, on the first status or media check, and records that it did |
+| `pds activate` ended with "All set!" and status 0 after the owner or `--yes` overrode a failed media check                                                                             | Low      | `1acc46f` lists the missing count, closes as activated with failed checks and exits 1           |
+| `pds status` ended with "All checks passed with warnings." and status 0 for an active account with missing media                                                                       | Low      | `005c4dc` fails that check                                                                      |
 
 **Evidence.** [The review tests](../../packages/pds/test/transfer-review.test.ts) use dedicated member IDs and a second bucket for destination media, so a source copy cannot stand in for a transferred one. They deliver media through the production upload handler and read through the production status and missing-media handlers. Twenty files span two pages, with an empty first page that still carries a cursor. Thirteen deliberate breakages of the guarantees (no hash comparison, no transaction, no page limit, no replacement on retry, no legacy references, kept blocks, kept collections, kept references, borrowed blocks, no DID check, no activation check at all, none in storage, stale cache) each failed at least one test. Removing only the early activation check failed none, because the storage transaction repeats it. The earlier evidence tests kept media in one shared bucket, as their section says.
 
@@ -229,3 +229,52 @@ The first `a` now reads imported media with the same check as `pds activate`. If
 [The dashboard tests](../../packages/pds/test/cli/dashboard.test.ts) run the real command with key presses and read the rendered screen. Six deliberate breakages each failed at least one test. The dashboard still does not check handle resolution or the DID document. A direct call to the server's activation endpoint still runs no check.
 
 The proposed revision is 68 commits ahead of CIRRUS PDS 0.20.2 at `758b7bd8b8df0791cbfca164e264b5eed9822e53`. Node 26.15.1 and pnpm 11.24.0 produced the same PDS and OAuth provider entries as the review above, because only the CLI changed. The offline install, workspace build, package checks, 1,093 tests, Knip and 34 end-to-end tests passed locally with `CI=true` and outbound network access denied except loopback. Consumer pins and the publication hold remain unchanged.
+
+## Fixed OAuth grant lifetime · 2026-12-30 UTC
+
+Set `OAUTH_MAX_GRANT_SECONDS` to a whole number of seconds of at least 3600 in the trusted account configuration. Use the same value on both sides of member confirmation. Standalone and managed issuers use [the same provider factory](../../packages/pds/src/oauth.ts). A direct provider accepts `maxGrantSeconds` and requires an atomic `commitGrant` implementation for fixed grants. The provider rejects invalid settings at construction. The PDS validates the supplied bindings on dispatch and at account startup.
+
+New fixed grants use `issued_at` for first issuance and `refresh_expires_at` for the exclusive end. A version prefix containing a dot on the stored opaque refresh token distinguishes them from rolling grants. Older grants replaced both timestamps at every rotation, so enabling this option requires new authorization for them. No schema change is needed. Keep the full token and timestamps intact in a custom store.
+
+Every successful renewal keeps the earlier of the stored end and first issue plus the configured lifetime. Access also observes a shorter policy immediately. Raising or removing the setting cannot extend a recorded fixed end. With the option off, new grants keep the original rolling 90-day refresh and one-hour access lifetimes. Only an enabled issuer returns `den_grant_expires_at_ms` on both exchanges. This is a Unix timestamp in milliseconds. The remaining access lifetime in `expires_in` rounds down to whole seconds, including zero during the last partial second. At the end, require new consent. A local probe of `@atproto/oauth-client` 0.10.0 confirmed that its schema accepts the extension but `exchangeCode` and `refresh` omit it from their returned token sets. Read it directly from the trusted token response.
+
+The [provider tests](../../packages/oauth-provider/test/grant-lifetime.test.ts) compare rolling response bytes and stored data, advance a fake clock through expiration and block two renewals at the last write. The [member tests](../../packages/pds/test/member-grants.test.ts) exercise DPoP, eviction, lost results, retirement and two different limits. The following temporary source changes each failed the named assertion and were removed.
+
+| Planted fault                                | Failing test                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------------- |
+| Add a minute at rotation                     | persists the first issue time and never slides the end on rotation         |
+| Return the end only at issue                 | returns the absolute end on renewal and only whole remaining seconds       |
+| Fall back to rolling renewal at expiry       | refuses renewal at the exclusive end and afterwards                        |
+| Accept renewal 1 ms past a shorter limit     | refuses renewal at the exclusive end and afterwards                        |
+| Trust a stale access expiry beyond the grant | refuses access at and past the end even with a stale store result          |
+| Refuse access only at the exact end          | refuses access at and past the end even with a stale store result          |
+| Recalculate from a raised setting alone      | keeps a shortened end when the setting is raised between two renewals      |
+| Skip the final revocation check              | allows only one simultaneous replacement and cannot repeat a lost answer   |
+| Change the end on SQLite reload              | retains the first end after object eviction between renewals               |
+| Apply one member's limit to both             | keeps the second member connected at the first member's end                |
+| Emit a null extension in rolling mode        | preserves the exact rolling response and stored values without the setting |
+
+## Controlled scheduled member reads · 2026-12-30 UTC
+
+Use `pollMemberAppView(member, page, authorize, { transport, signal })` inside the trusted scheduler. Both options are optional. The host supplies the job signal and may control delivery with `transport(request)`. Send the finished GET once, honor `request.signal` and return its response. Keep the transport private and never follow redirects. Den rejects redirect statuses, visible redirect history and visible URL changes. A synthetic response can lack a URL. Den cannot verify where a transport actually sent a request or stop external work that disregards cancellation.
+
+The [scheduler](../../packages/pds/src/member-poll.ts) checks current authority and signs each page independently. Pass the second argument to `authorize` through to any work the check starts. The 12-second limit covers authorization through consumption of the response. Bound and validate the body, cancel it when stopping early and treat interrupted reads as incomplete. A late response is discarded. Existing calls use native fetch and retain the original response. Controlled reads use a stream with cancellation. Whole-body reads use a native stream in workerd because a direct whole-body read of a failing JavaScript stream produced a second unhandled rejection in the local runtime.
+
+The [scheduled read tests](../../packages/pds/test/member-poll.test.ts) use generated keys and local transports. They include a host refusing a seventh send, a late body, a stalled cancellation and a failure during a whole-body read. Each of these temporary faults failed an assertion before restoration.
+
+| Planted fault                                                          | Failing test                                                                       |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Wait only for the transport                                            | ends the wait for missing headers and cancels a late answer                        |
+| Disconnect body cancellation                                           | interrupts a stalled body on parent cancellation and timeout                       |
+| Extend the timeout by a millisecond                                    | ends authorization that never answers at twelve seconds                            |
+| Skip the check before signing                                          | checks cancellation between key import and signature                               |
+| Skip the check before sending                                          | checks cancellation after signing and before sending                               |
+| Ignore redirect history, then separately ignore a changed response URL | rejects redirects and other response addresses and cancels their bodies            |
+| Reuse a signature across pages                                         | passes only a finished request and signs every authorized page afresh              |
+| Leave the deadline timer running                                       | clears the timer and parent listener on completion, refusal, error and early close |
+
+## Offline verification of both corrections · 2026-12-30 UTC
+
+The uncommitted work is based on `328beb7`, 69 commits ahead of Cirrus PDS 0.20.2 at `758b7bd8b8df0791cbfca164e264b5eed9822e53`. With Node 26.15.1 and pnpm 11.24.0, the OAuth provider entry SHA-256 is `a2192575f69e71a34968db7e63bfadc21eb379d7b664ac3726e0714602b4bfc6` and the PDS entry SHA-256 is `96039b461b4b2def4e03c24cc4e9beb3a4831778c694802bbc63883db91d8bd2`.
+
+The workspace build, package checks, 177 provider tests, 522 PDS unit tests, 172 PDS CLI tests and Knip passed with outbound connections restricted to loopback. Separate TypeScript checks of PDS source and tests still report 8 and 44 diagnostics respectively. Both lists matched the base source by file, code and message with the same installed dependencies and workspace declarations. End-to-end tests, live service behavior and deployment remain unverified.

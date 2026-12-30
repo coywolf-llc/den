@@ -1,3 +1,5 @@
+import { grantEnd } from "./tokens.js";
+
 /**
  * OAuth storage interface and types
  * Defines the storage abstraction for auth codes, tokens, clients, etc.
@@ -39,7 +41,7 @@ export interface TokenData {
 	scope: string;
 	/** DPoP key thumbprint (for token binding) */
 	dpopJkt?: string;
-	/** Issuance timestamp (Unix ms) */
+	/** First issuance for a fixed grant, latest issuance otherwise (Unix ms) */
 	issuedAt: number;
 	/** Access token expiration timestamp (Unix ms) */
 	accessExpiresAt: number;
@@ -241,7 +243,7 @@ export interface OAuthStorage {
  * In-memory storage implementation for testing
  */
 export class InMemoryOAuthStorage implements OAuthStorage {
-	private authCodes = new Map<string, AuthCodeData>();
+	private authCodes = new Map<string, AuthCodeData & { claimed?: boolean }>();
 	private tokens = new Map<string, TokenData>();
 	private refreshTokenIndex = new Map<string, string>(); // refreshToken -> accessToken
 	private clients = new Map<string, ClientMetadata>();
@@ -252,13 +254,15 @@ export class InMemoryOAuthStorage implements OAuthStorage {
 		this.authCodes.set(code, data);
 	}
 
-	async getAuthCode(code: string): Promise<AuthCodeData | null> {
+	async getAuthCode(code: string, claim = false): Promise<AuthCodeData | null> {
 		const data = this.authCodes.get(code);
 		if (!data) return null;
 		if (Date.now() > data.expiresAt) {
 			this.authCodes.delete(code);
 			return null;
 		}
+		if (data.claimed) return null;
+		if (claim) this.authCodes.set(code, { ...data, claimed: true });
 		return data;
 	}
 
@@ -269,6 +273,28 @@ export class InMemoryOAuthStorage implements OAuthStorage {
 	async saveTokens(data: TokenData): Promise<void> {
 		this.tokens.set(data.accessToken, data);
 		this.refreshTokenIndex.set(data.refreshToken, data.accessToken);
+	}
+
+	async commitGrant(
+		source: { code: string } | { refreshToken: string },
+		data: TokenData,
+	): Promise<boolean> {
+		// No yield between checking the predecessor and installing its replacement.
+		const now = Date.now();
+		const end = grantEnd(data);
+		if (end !== undefined && now >= end) return false;
+		if ("code" in source) {
+			const code = this.authCodes.get(source.code);
+			if (!code?.claimed || now > code.expiresAt) return false;
+			this.authCodes.delete(source.code);
+		} else {
+			const access = this.refreshTokenIndex.get(source.refreshToken);
+			const prior = access && this.tokens.get(access);
+			if (!prior || prior.revoked || now > prior.refreshExpiresAt) return false;
+			prior.revoked = true;
+		}
+		await this.saveTokens(data);
+		return true;
 	}
 
 	async getTokenByAccess(accessToken: string): Promise<TokenData | null> {

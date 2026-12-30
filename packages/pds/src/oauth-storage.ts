@@ -7,6 +7,7 @@ import {
 	type PARData,
 	type TokenData,
 	REFRESH_TOKEN_TTL,
+	grantEnd,
 } from "@coywolf/den-oauth-provider";
 
 /**
@@ -321,6 +322,8 @@ export class SqliteOAuthStorage extends RpcTarget implements OAuthStorage {
 		source: { code: string } | { refreshToken: string },
 		data: TokenData,
 	): Promise<boolean> {
+		const end = grantEnd(data);
+		if (end !== undefined && Date.now() >= end) return false;
 		if ("refreshToken" in source) {
 			// Rotate in place. Losing the predecessor to another refresh, revoke,
 			// retirement or expiry leaves nothing to update.
