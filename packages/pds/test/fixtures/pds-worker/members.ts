@@ -1,5 +1,9 @@
 import type { MemberEnv, PDSEnv } from "../../../src/index";
-import { AccountDurableObject, memberObjectId } from "../../../src/index";
+import {
+	AccountDurableObject,
+	createMemberMediaStorage,
+	memberObjectId,
+} from "../../../src/index";
 
 export function slots(bindings: PDSEnv): MemberEnv[] {
 	const runtime = bindings as PDSEnv & {
@@ -15,7 +19,15 @@ export class MemberTest extends AccountDurableObject {
 		const rows = slots(runtime);
 		const isolated = rows.map(evidenceMember);
 		const reviewed = rows.map(reviewMember);
+		const pictures = [];
+		for (let i = 0; i < 7; i++) {
+			const source = rows.find((row) =>
+				ctx.id.equals(memberObjectId(row, "media-" + i + "-" + row.MEMBER.id)),
+			);
+			if (source) pictures.push(mediaMember(source, runtime.BLOBS!, i));
+		}
 		const matches = [
+			...pictures,
 			...rows,
 			...rows.map(grantMember),
 			...isolated,
@@ -24,7 +36,10 @@ export class MemberTest extends AccountDurableObject {
 			...reviewed.map(destination),
 		].filter((row) => ctx.id.equals(memberObjectId(row, row.MEMBER.id)));
 		if (matches.length !== 1) throw new Error("Expected one directory member");
-		super(ctx, matches[0]!);
+		const selected = matches[0]!;
+		if (selected.MEDIA && ctx.storage.kv.get("lower"))
+			selected.MEDIA.limits.maxBytes = 1;
+		super(ctx, selected);
 	}
 }
 
@@ -63,5 +78,39 @@ export function reviewMember(source: MemberEnv): MemberEnv {
 	return {
 		...source,
 		MEMBER: { ...source.MEMBER, id: "review-" + source.MEMBER.id },
+	};
+}
+
+export function mediaMember(
+	source: MemberEnv,
+	bucket: Pick<R2Bucket, "put" | "get" | "delete">,
+	group = 0,
+) {
+	const id = "media-" + group + "-" + source.MEMBER.id;
+	const host = `${id}.invalid` as const;
+	return {
+		...source,
+		MEMBER: { ...source.MEMBER, id },
+		PDS_HOSTNAME: host,
+		HANDLE: host,
+		DID: `did:web:${host}` as const,
+		OAUTH_MAX_GRANT_SECONDS: 3600,
+		MEDIA: {
+			clientId: "https://client.invalid/metadata.json",
+			policy: 1 as const,
+			storage: createMemberMediaStorage(
+				bucket,
+				"private",
+				memberObjectId(source, id),
+			),
+			limits: {
+				maxFileBytes: group === 5 ? 2_000_000 : 512,
+				maxPixels: group === 5 ? 2_000_000 : 16,
+				maxBytes: group === 5 ? 2_000_000 : group === 4 ? 100 : 1024,
+				maxObjects: group === 1 ? 1 : 4,
+				maxStages: 4,
+				collectionLimit: 1,
+			},
+		},
 	};
 }

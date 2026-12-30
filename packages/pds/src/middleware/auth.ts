@@ -11,7 +11,8 @@ import { verifyServiceJwt } from "../service-auth";
 import { verifyAccessToken, TokenExpiredError } from "../session";
 import { getProvider } from "../oauth";
 import type { PDSEnv } from "../types";
-import { getAccountDO } from "../account-routing";
+import { getAccountDO, hasMemberMedia } from "../account-routing";
+import type { MediaGrant } from "../member-media-store";
 
 export interface AuthInfo {
 	did: string;
@@ -20,6 +21,7 @@ export interface AuthInfo {
 	method: "static" | "session" | "app-password" | "service" | "oauth";
 	/** Recheck the verified grant after asynchronous service signing. */
 	current?: () => Promise<boolean>;
+	mediaGrant?: MediaGrant;
 }
 
 // Re-reading the grant does not consume the one-use DPoP proof again.
@@ -160,7 +162,10 @@ export async function requireAuth(
 
 	// Handle DPoP-bound OAuth tokens
 	if (auth.startsWith("DPoP ")) {
-		const provider = getProvider(c.env);
+		using store = hasMemberMedia(c.env)
+			? await getAccountDO(c.env).authStore()
+			: undefined;
+		const provider = getProvider(c.env, store);
 
 		// Verify OAuth access token with DPoP proof
 		const tokenData = await provider.verifyAccessToken(c.req.raw);
@@ -183,6 +188,19 @@ export async function requireAuth(
 			scope: tokenData.scope,
 			method: "oauth",
 			current: () => serviceGrantCurrent(c.env, tokenData),
+			mediaGrant:
+				store && tokenData.dpopJkt && tokenData.sub === c.env.DID
+					? {
+							accessToken: tokenData.accessToken,
+							clientId: tokenData.clientId,
+							dpopJkt: tokenData.dpopJkt,
+							scope: tokenData.scope,
+							end: Math.min(
+								tokenData.accessExpiresAt,
+								grantEnd(tokenData, c.env.OAUTH_MAX_GRANT_SECONDS) ?? Infinity,
+							),
+						}
+					: undefined,
 		});
 		return next();
 	}

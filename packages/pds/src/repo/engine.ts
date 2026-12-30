@@ -18,7 +18,12 @@ import { jsonToLex } from "@atproto/lex-json";
 import { SqliteRepoStorage } from "./storage";
 import { listCollectionLeaves } from "./list-records";
 import type { Sequencer, SeqEvent, CommitData } from "./sequencer";
-import { RecordAlreadyExistsError, type ValidationStatus } from "../validation";
+import {
+	containsMedia,
+	mediaClosed,
+	RecordAlreadyExistsError,
+	type ValidationStatus,
+} from "../validation";
 
 /** Record type compatible with @atproto/repo operations */
 type RepoRecord = Record<string, unknown>;
@@ -254,6 +259,8 @@ export class RepoEngine {
 		commit: { cid: string; rev: string };
 		validationStatus?: ValidationStatus;
 	}> {
+		if (this.storage.managedMedia && containsMedia(record))
+			throw new Error(mediaClosed);
 		await this.ensureActive();
 		const repo = await this.getRepo();
 		if (swapCommit !== undefined && swapCommit !== repo.cid.toString())
@@ -431,6 +438,8 @@ export class RepoEngine {
 		commit: { cid: string; rev: string };
 		validationStatus?: ValidationStatus;
 	}> {
+		if (this.storage.managedMedia && containsMedia(record))
+			throw new Error(mediaClosed);
 		await this.ensureActive();
 		const repo = await this.getRepo();
 		const keypair = await this.getKeypair();
@@ -542,6 +551,11 @@ export class RepoEngine {
 			validationStatus?: ValidationStatus;
 		}>;
 	}> {
+		if (
+			this.storage.managedMedia &&
+			writes.some((write) => containsMedia(write.value))
+		)
+			throw new Error(mediaClosed);
 		await this.ensureActive();
 
 		// Spec limit: at most 200 operations per #commit.
@@ -914,6 +928,8 @@ export class RepoEngine {
 		const collections = new Set<string>();
 		const references = new Map<string, string[]>();
 		for await (const { collection, rkey, record } of candidate.walkRecords()) {
+			if (this.storage.managedMedia && containsMedia(record))
+				throw new Error(mediaClosed);
 			collections.add(collection);
 			const cids = extractBlobCids(record);
 			if (cids.length)

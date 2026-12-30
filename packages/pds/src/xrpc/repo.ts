@@ -5,10 +5,14 @@ import { AccountDurableObject } from "../account-do.js";
 import type { AppEnv, AuthedAppEnv } from "../types.js";
 import {
 	InvalidRecordError,
+	containsMedia,
+	mediaClosed,
 	isRecordAlreadyExistsError,
 	validator,
 	type ValidationStatus,
 } from "../validation.js";
+import { hasMemberMedia } from "../account-routing";
+import { uploadMemberPicture } from "../member-media";
 import { detectContentType } from "../format.js";
 import {
 	BlobStore,
@@ -40,6 +44,17 @@ async function promoteRecordBlobs(
 	if (cids.size === 0) return;
 	const blobStore = new BlobStore(c.env.BLOBS, c.env.DID);
 	await blobStore.promoteBlobs(Array.from(cids));
+}
+
+function publicationClosed(c: Context<AuthedAppEnv>) {
+	return c.json(
+		{
+			error: mediaClosed,
+			message:
+				"Managed pictures are private. Publishing them in records is disabled.",
+		},
+		400,
+	);
 }
 
 function invalidRecordError(
@@ -334,6 +349,8 @@ export async function createRecord(
 	// state, to avoid worker-isolate clockid collisions.
 	const candidateRkey = rkey ?? tidNow();
 
+	if (hasMemberMedia(c.env) && containsMedia(record))
+		return publicationClosed(c);
 	let validated;
 	try {
 		validated = validator.validate({
@@ -511,6 +528,8 @@ export async function putRecord(
 	const validateChecked = checkValidateFlag(c, validate);
 	if (validateChecked instanceof Response) return validateChecked;
 
+	if (hasMemberMedia(c.env) && containsMedia(record))
+		return publicationClosed(c);
 	let validated;
 	try {
 		validated = validator.validate({
@@ -690,6 +709,8 @@ export async function applyWrites(
 		// reject unrkeyed creates here. DO picks the final rkey when none
 		// was supplied (see applyWrites collision-retry logic).
 		const candidateRkey = write.rkey ?? tidNow();
+		if (hasMemberMedia(c.env) && containsMedia(write.value))
+			return publicationClosed(c);
 
 		try {
 			const validated = validator.validate({
@@ -751,6 +772,7 @@ export async function uploadBlob(
 	c: Context<AuthedAppEnv>,
 	accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<Response> {
+	if (hasMemberMedia(c.env)) return uploadMemberPicture(c, c.env);
 	let contentType = c.req.header("Content-Type");
 	// Normalise MIME for scope matching: strip parameters (e.g.
 	// `image/png; charset=utf-8`) and lowercase. `@atproto/oauth-scopes`
@@ -883,6 +905,7 @@ export async function importRepo(
 		return c.json(result);
 	} catch (err) {
 		if (err instanceof Error) {
+			if (err.message === mediaClosed) return publicationClosed(c);
 			if (err.message.includes("already exists")) {
 				return c.json(
 					{

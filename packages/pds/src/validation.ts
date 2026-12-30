@@ -10,7 +10,7 @@ import type {
 	RecordKeySchema,
 } from "@atcute/lexicons/validations";
 import { isRecordKey } from "@atcute/lexicons/syntax";
-import { isLegacyBlobRef } from "@atproto/lex-data";
+import { asCid, isLegacyBlobRef } from "@atproto/lex-data";
 
 import {
 	AppBskyActorProfile,
@@ -217,3 +217,33 @@ function rejectLegacyBlobRefs(value: unknown): void {
 		}
 	}
 }
+
+// Shared by the HTTP validators, private writes and decoded import records.
+// Include malformed blob envelopes and raw links in unknown lexicons.
+export function containsMedia(record: unknown): boolean {
+	const stack = [record];
+	const seen = new WeakSet<object>();
+	while (stack.length) {
+		const item = stack.pop();
+		if (typeof item === "string" && /^bafkrei[a-z2-7]{52}$/.test(item))
+			return true;
+		if (
+			!item ||
+			typeof item !== "object" ||
+			seen.has(item) ||
+			item instanceof Uint8Array
+		)
+			continue;
+		seen.add(item);
+		if (
+			("$type" in item && item.$type === "blob") ||
+			("mimeType" in item && ("cid" in item || "ref" in item)) ||
+			asCid(item)?.code === 0x55
+		)
+			return true;
+		for (const child of Object.values(item)) stack.push(child);
+	}
+	return false;
+}
+
+export const mediaClosed = "MediaPublicationClosed";

@@ -17,7 +17,10 @@ export class SqliteRepoStorage
 	implements RepoStorage
 {
 	private sql: SqlStorage;
-	constructor(private durable: DurableObjectStorage) {
+	constructor(
+		private durable: DurableObjectStorage,
+		readonly managedMedia = false,
+	) {
 		super();
 		this.sql = durable.sql;
 	}
@@ -257,9 +260,35 @@ export class SqliteRepoStorage
 	 * Apply a commit atomically: add new blocks, remove old blocks, update root.
 	 */
 	async applyCommit(commit: CommitData): Promise<void> {
-		// Note: Durable Object SQLite doesn't support BEGIN/COMMIT,
-		// but operations within a single DO request are already atomic.
+		if (this.managedMedia) {
+			// This build only accepts picture-free commits. Carry forward a
+			// complete empty index, never reopen one closed by an older writer.
+			this.durable.transactionSync(() => {
+				const ready = this.sql
+					.exec(
+						`SELECT 1 FROM member_media m JOIN repo_state r ON m.id=r.id
+					WHERE m.id=1 AND m.phase='ready' AND m.indexedHead IS r.root_cid`,
+					)
+					.toArray().length;
+				this.applyBlocks(commit);
+				this.sql.exec(
+					"UPDATE repo_state SET root_cid=?,rev=? WHERE id=1",
+					commit.cid.toString(),
+					commit.rev,
+				);
+				if (ready)
+					this.sql.exec(
+						"UPDATE member_media SET phase='ready',indexedHead=? WHERE id=1",
+						commit.cid.toString(),
+					);
+			});
+			return;
+		}
+		this.applyBlocks(commit);
+		await this.updateRoot(commit.cid, commit.rev);
+	}
 
+	private applyBlocks(commit: CommitData) {
 		// Access BlockMap's internal map to avoid iterator issues in Workers environment
 		const internalMap = (
 			commit.newBlocks as unknown as { map: Map<string, Uint8Array> }
@@ -283,9 +312,6 @@ export class SqliteRepoStorage
 				this.sql.exec("DELETE FROM blocks WHERE cid = ?", cidStr);
 			}
 		}
-
-		// Update root
-		await this.updateRoot(commit.cid, commit.rev);
 	}
 
 	/**

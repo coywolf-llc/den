@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { isDid, isNsid, isRecordKey } from "@atcute/lexicons/syntax";
 import type { AccountDurableObject } from "../account-do.js";
 import type { AppEnv } from "../types.js";
+import { hasMemberMedia } from "../account-routing";
 import { detectContentType } from "../format.js";
 
 export async function getRepo(
@@ -170,6 +171,7 @@ export async function listBlobs(
 	c: Context<AppEnv>,
 	_accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<Response> {
+	if (hasMemberMedia(c.env)) c.header("Cache-Control", "no-store");
 	const did = c.req.query("did");
 
 	if (!did) {
@@ -291,6 +293,8 @@ export async function getBlob(
 	c: Context<AppEnv>,
 	_accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<Response> {
+	if (hasMemberMedia(c.env))
+		return c.body(null, 404, { "Cache-Control": "no-store" });
 	const did = c.req.query("did");
 	const cid = c.req.query("cid");
 

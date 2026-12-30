@@ -1,5 +1,11 @@
 // Public API
 export {
+	createMemberMediaStorage,
+	type MemberMedia,
+	type MemberMediaStorage,
+} from "./member-media-storage";
+export { collectMemberMedia } from "./member-media";
+export {
 	pollMemberAppView,
 	type MemberPoll,
 	type MemberPollOptions,

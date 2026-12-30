@@ -283,13 +283,13 @@ The workspace build, package checks, 177 provider tests, 522 PDS unit tests, 172
 
 ## Narrow OAuth service permissions · 2026-12-30 UTC
 
-Tested in Den, not merged. The [member grant tests](../../packages/pds/test/member-grants.test.ts) start with separate approved codes. Each uses real DPoP proofs, issuance, rotation, proxy calls, service signatures and private retirement. The approved reads are `app.bsky.notification.listNotifications` and `app.bsky.feed.getTimeline` at `did:web:api.bsky.app#bsky_appview`, and `chat.bsky.convo.getLog` and `chat.bsky.convo.getConvoAvailability` at `did:web:api.bsky.chat#bsky_chat`. Encode the fragment separator as `%23` inside the RPC scope. Pass the bare DID and the exact method to `com.atproto.server.getServiceAuth`.
+Merged in [PR 24](https://github.com/coywolf-llc/den/pull/24). The [member grant tests](../../packages/pds/test/member-grants.test.ts) start with separate approved codes. Each uses real DPoP proofs, issuance, rotation, proxy calls, service signatures and private retirement. The approved reads are `app.bsky.notification.listNotifications` and `app.bsky.feed.getTimeline` at `did:web:api.bsky.app#bsky_appview`, and `chat.bsky.convo.getLog` and `chat.bsky.convo.getConvoAvailability` at `did:web:api.bsky.chat#bsky_chat`. Encode the fragment separator as `%23` inside the RPC scope. Pass the bare DID and the exact method to `com.atproto.server.getServiceAuth`.
 
 All eight cases failed on the original signing handler. Each grant returned 200 instead of 403 for a different method, different audience, wrong service fragment, write, wildcard or missing method, and 200 instead of 401 on retirement during signing. The proxy and record write checks refused the tested neighbors. The [signing handler](../../packages/pds/src/xrpc/server.ts) now checks the RPC permission and re-reads the verified grant before releasing the signature. A service token already released cannot be recalled by retiring the grant.
 
 ## Controlled member proxy traffic · 2026-12-30 UTC
 
-Tested in Den, not merged. For each approved operation pass `fetchMember(request, { ...member, PROXY: { transport, signal } }, ctx)`. Keep route admission, member selection, the request budget and parent cancellation in trusted Worker code. The host must approve every destination, method and request before sending. Charge DID and feed lookups separately. Send the finished request unchanged once with its signal and manual redirects. Throw before sending to refuse. Keep the transport independent of all client input. A signal alone uses native fetch.
+Merged in [PR 24](https://github.com/coywolf-llc/den/pull/24). For each approved operation pass `fetchMember(request, { ...member, PROXY: { transport, signal } }, ctx)`. Keep route admission, member selection, the request budget and parent cancellation in trusted Worker code. The host must approve every destination, method and request before sending. Charge DID and feed lookups separately. Send the finished request unchanged once with its signal and manual redirects. Throw before sending to refuse. Keep the transport independent of all client input. A signal alone uses native fetch.
 
 The [proxy](../../packages/pds/src/xrpc-proxy.ts) checks controlled credentials before remote resolution and rechecks the grant after waits. Each controlled OAuth response chunk adds an account lookup before release. A retired grant interrupts the stream. Discard partial results and measure the object-call cost before adoption. It uses an uncached resolver so no background request escapes the budget. A refused lookup ends the operation. Native callers retain resolution before verification and the existing feed fallback. The shared [deadline and stream handling](../../packages/pds/src/outbound.ts) gives the controlled proxy 12 seconds from proxy dispatch through body consumption. The resolver still limits DID documents to 20 KiB. A stalled DID stream and a whole-body read through CORS each produced an extra unhandled rejection in local workerd. Finish the bounded DID read before resolver transforms and restore the native whole-body adapter after the middleware rebuilds a response.
 
@@ -297,7 +297,7 @@ Bound the service response as you read it and cancel on early exit. The proxy st
 
 ## Controlled relay traffic · 2026-12-30 UTC
 
-Tested in Den, not merged. Keep configured origins in `RELAYS`. Pass a fresh `{ ...member, RELAY: { transport, signal, track } }` to `fetchMember` for writes and to `retryRelay` for private recovery. Each option is optional. Use the same one-request transport contract and parent signal. Register passive work with `track(work)` and await the collected promises before closing the host job. Each resolves to per-origin outcomes, or rejects on a failed claim lookup. Successful writes keep their nonblocking behavior. Recovery returns the outcome directly.
+Merged in [PR 24](https://github.com/coywolf-llc/den/pull/24). Keep configured origins in `RELAYS`. Pass a fresh `{ ...member, RELAY: { transport, signal, track } }` to `fetchMember` for writes and to `retryRelay` for private recovery. Each option is optional. Use the same one-request transport contract and parent signal. Register passive work with `track(work)` and await the collected promises before closing the host job. Each resolves to per-origin outcomes, or rejects on a failed claim lookup. Successful writes keep their nonblocking behavior. Recovery returns the outcome directly.
 
 The [relay](../../packages/pds/src/relay.ts) retains its ten-second network limit, account and origin claims, five-minute passive check, hourly write delay, retry backoff and longer provider deadlines. A refused, cancelled or failed controlled send without usable headers yields `deferred` with `nextAt` and consumes a scheduling slot. The host counts actual sends. Cancellation alone cannot prove whether a remote request arrived. A received HTTP status, including a provider rejection, is a request result. Without controls a transport failure still reports `requested` with null status. Check delivery independently before retrying. A pending claim, rejected completion or passive `unresolved` result needs independent reconciliation. A lost completion does not authorize a retry after eviction.
 
@@ -328,3 +328,145 @@ Each temporary source fault below failed the named assertion with exit 1 and was
 | Ignore a pending claim                                                 | does not send a second crawl during a concurrent run · keeps a lost completion pending after eviction                                              |
 | Ignore the provider delay, then separately accept an obsolete claim ID | does not send a second crawl during a concurrent run                                                                                               |
 | Reuse one member's transport for the other                             | uses only the selected member's budget even when another member refuses                                                                            |
+
+[PR 24](https://github.com/coywolf-llc/den/pull/24) merged narrow OAuth service permissions, controlled member proxy traffic and controlled relay traffic at `ecf8bb677a19abfcf3ab385048273a4101f9f284` on 2026-12-30 01:41:48 UTC. GitHub Actions [test](https://github.com/coywolf-llc/den/actions/runs/52656329291) and [e2e](https://github.com/coywolf-llc/den/actions/runs/52656329336) both passed on tested head `0d1d5da856be5e07dd98ef880a2d0c9b0d03dfdd`. The owner supplied the check record. Local Git confirmed that the tested head is the second parent and both trees are `822927c5633be45e22884e70b5e6686c570331cd`.
+
+## Private managed picture storage and upload · 2026-12-30 UTC
+
+Tested in Den, not merged. Steps 3a–3c form one opt-in feature with one [owner changeset](../../.changeset/den-member-media.md). The changeset includes the configuration and host instructions. The base is `ecf8bb677a19abfcf3ab385048273a4101f9f284`, 78 commits ahead of Cirrus PDS 0.20.2 at `758b7bd8b8df0791cbfca164e264b5eed9822e53`. The locally built PDS entry SHA-256 is `69541e7bbff05920a66f3012d06bf44ab762c9fa08e23e44a6b759775945883b` with Node 26.15.1 and pnpm 11.24.0.
+
+### Files and contract
+
+All code paths below are relative to `packages/pds/`.
+
+| Area                                           | Files                                                                                                                         |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Configuration, placement and private RPC       | `src/account-routing.ts`, `src/account-do.ts`, `src/index.ts`, `src/member-media-storage.ts`                                  |
+| Upload, grant checks and collection            | `src/middleware/auth.ts`, `src/member-media.ts`, `src/member-picture.ts`, `src/member-media-store.ts`                         |
+| Publication block and repository state         | `src/validation.ts`, `src/repo/engine.ts`, `src/repo/facet.ts`, `src/repo/storage.ts`, `src/xrpc/repo.ts`, `src/xrpc/sync.ts` |
+| Regression tests and generated member fixtures | `test/member-media.test.ts`, `test/fixtures/pds-worker/members.ts`, `test/member-approval.ts`                                 |
+| Repository documents                           | `FORK.md`, `plans/in-progress/den-maintenance.md`, `.changeset/den-member-media.md`                                           |
+
+**Placement.** The host independently resolves `MemberEnv.MEDIA` on each side. Den derives the opaque prefix from the selected account object's ID. There is no configurable prefix to share. The proof binds the owner, storage namespace, policy version, approved OAuth client and every limit. Permanent placement survives restart. An older writer may drop the placement from a handle update, so the ledger also checks the namespace. Den can compare a trusted namespace label and adapter ownership. Only the host can ensure a label continues to identify the same physical bucket.
+
+**Approval and cost.** The host supplies a trusted per-request `MEDIA_APPROVAL` with the approved raw CID and one stable intent per draft attachment. Require a registered live grant for this member, DPoP key and approved client. Both `blob:image/*` and `blob?accept=image%2Fpng` are examples of explicit permissions. The granted type must cover the actual bytes. Static, session, service and `transition:generic` credentials alone cannot upload.
+
+The account checks the grant and active repository before reading the body, in the reservation transaction after the complete body, and in the settlement transaction after storage. A missing copy requires one extra check before writing. Chunk processing uses only local checks for cancellation and byte limits. A rejected response never includes a reference. Disposing the OAuth store after verification fixed a reproducible eviction timeout.
+
+**Bytes.** The Worker bounds the stream before copying each chunk. The bytes determine the type. Den checks dimensions, frame and segment structure, PNG checksums and permitted metadata. These checks do not decode the full raster or prove the entropy data decodes.
+
+Some valid pictures fail these checks, including output from a browser canvas. The host must strip unsupported metadata or re-encode before hashing and approving the bytes.
+
+- Use single-scan baseline JPEG. Den refuses progressive JPEG and files containing restart markers, EXIF, ICC profiles, comments or embedded thumbnails.
+- Use non-interlaced PNG. Den refuses interlacing, text, `tRNS` transparency, gamma information (`gAMA`), compressed profiles (`iCCP`) and camera metadata (`eXIf`). Only `sRGB` and `pHYs` are permitted as optional metadata before the image data. Use an alpha channel to preserve transparency.
+
+The 67-byte test PNG returns this response.
+
+```json
+{
+	"blob": {
+		"$type": "blob",
+		"ref": {
+			"$link": "bafkreihkusuu5iya4djmo5mwrs7ef4fvwuoov7plople5hx535wu5caimu"
+		},
+		"mimeType": "image/png",
+		"size": 67
+	}
+}
+```
+
+**Reservations and retries.** One synchronous transaction charges bytes and count and writes the file and stage before a conditional PUT to a new incarnation. Changing the CID of a retained intent conflicts. Separate draft attachments can stage the same member file independently. Lowering the quota prevents new charges and preserves existing files.
+
+After a timeout, storage error or lost answer, send the same bytes and intent with fresh proof. The Worker first reads the exact incarnation and verifies size and CID. Only a definite absence permits a repeat PUT. Before that PUT the account rechecks the grant, stage limit, incarnation and writer slot. The original create-only condition still applies. If another PUT won the race, the Worker verifies that copy by reading it again. A read error or corrupt copy cannot authorize a rewrite. Retries never charge twice.
+
+**Write deadline.** The account stores an indexed `writeUntil` timestamp for each file. Another picture may start once the writer settles or its ten-second upload deadline plus five seconds of margin elapse. Time alone never clears the charge or stage. A late PUT cannot replace the winner.
+
+**Collection.** Schedule `collectMemberMedia` for one member per call. Each ten-second turn removes at most `collectionLimit` expired stages and considers at most that many files. At 24 hours a stage stops counting toward `maxStages`, even before housekeeping runs. It protects its file until removed. Retrying an expired intent needs a free stage. Files get 48 additional hours after expiry. An abandoned `writing` row keeps its stage through that grace period.
+
+Collection uses only account tables. It checks current head, index phase, activity, protection, references, remaining stages, deadline and incarnation when claiming a due `ready` or abandoned `writing` file. Inventory errors abort the transaction. There is no bucket GET. A missing or damaged object can be collected. An exact delete succeeds even when the key is absent. Only confirmation releases bytes and count. A failed or unconfirmed delete stays charged and cannot be reattached. Check the returned `failed` count and retry collection. R2 calls can outlive the caller's deadline.
+
+**Differences from the initial plan.** The host chooses its quotas. No per-member allowance is built in. There is no backfill, cursor or repair phase. A new repository can stage immediately. Existing heads, imports, resets and older writers stay closed. The trigger also catches same-head updates. Only picture-free native commits preserve a ready index. `sealed` is reserved for verified private import. No promotion, file origin, retrieval budget, reference publication or public inventory is enabled. The public read path returns an empty 404 for files and an empty CID list for the selected member. Managed publication currently returns `MediaPublicationClosed` even with validation disabled.
+
+### Review corrections
+
+- `src/member-media.ts`, `src/member-media-storage.ts` and `src/member-media-store.ts` handle definite absence, late writes and retries, limit the writer window, and collect abandoned files without reading their bodies. The store also counts live stages and accepts both explicit scope forms.
+- `test/member-media.test.ts` and `test/fixtures/pds-worker/members.ts` cover these changes. A 2,000,000-byte PNG sent in 4,096-byte chunks took 500 account calls on upload and 992 on retry before the fix. Each now takes eight, including routing, OAuth and the three grant checks. The retry also reads the stored copy in 4,096-byte chunks.
+- `src/validation.ts` retains the original two-line `app.bsky.graph.listitem` entry. The owner changeset and this plan explain which valid images must be converted.
+
+### Next two steps
+
+1. Replace the record refusal with position-aware validation, exact file verification and logical promotion. Commit references, stages, repository state and firehose rows together after rechecking authority, generation, head and incarnation. Return the distinct `MediaStageExpired` error for an expired stage so the host can re-upload and keep the draft. Enforce visibility and withdrawal per record, including multiple records sharing a picture. Replace the empty read responses with fresh authorization, verified bytes and bounded visible-CID pagination. The host supplies the isolated origin and retrieval rate limits.
+2. Keep imports closed until a private, independently verified replacement, recovery, seal and activation can commit safely. Preserve existing files and suppressions. Never infer completeness from the historical import index. The host owns integration tests, deployment and capacity measurements.
+
+### Local verification and planted faults
+
+The review checks ran serially with `CI=true npm_config_offline=true pnpm_config_workspace_concurrency=1 VITEST_MAX_WORKERS=1 WRANGLER_SEND_METRICS=false`. The local sandbox denied external connections and allowed loopback for workerd. The first build before review had used the npm workspace setting and ran package builds concurrently. The pnpm setting reported 1 for the repeat runs.
+
+| Check                                                                                           | Exit | Result                                                        |
+| ----------------------------------------------------------------------------------------------- | ---: | ------------------------------------------------------------- |
+| `pnpm build`                                                                                    |    0 | Eight workspace packages                                      |
+| `pnpm check`                                                                                    |    0 | Package validation                                            |
+| `pnpm --dir packages/oauth-provider exec vitest run --maxWorkers=1`                             |    0 | 177 tests                                                     |
+| `pnpm --dir packages/pds exec vitest run --maxWorkers=1`                                        |    0 | 602 tests including 43 managed media cases                    |
+| `pnpm --dir packages/pds exec vitest run --config vitest.config.cli.ts --maxWorkers=1`          |    0 | 172 tests                                                     |
+| `pnpm --dir packages/pds exec vitest run test/member-media.test.ts --maxWorkers=1`              |    0 | 43 tests                                                      |
+| `pnpm knip`                                                                                     |    0 | Existing Vite ignore hint and Node deprecation warning        |
+| `pnpm exec prettier --check` with all 20 paths in the file table                                |    1 | Only the pre-existing line break at `app.bsky.graph.listitem` |
+| `pnpm exec prettier --check` with the other 19 files                                            |    0 | All passed                                                    |
+| `pnpm exec prettier --check --range-start 255 --range-end 314 packages/pds/src/validation.ts`   |    0 | Changed import                                                |
+| `pnpm exec prettier --check --range-start 6942 --range-end 7789 packages/pds/src/validation.ts` |    0 | Added helpers                                                 |
+| `git diff --check`                                                                              |    0 | No whitespace errors                                          |
+| `pnpm --dir packages/pds exec tsc --noEmit --pretty false`                                      |    2 | 8 existing diagnostics                                        |
+| `pnpm --dir packages/pds exec tsc --noEmit -p test --pretty false`                              |    2 | 44 existing diagnostics                                       |
+| TypeScript compiler API comparison against base files from Git in memory                        |    0 | Both lists identical by file, code and message                |
+| `shasum -a 256 packages/pds/dist/index.js`                                                      |    0 | Digest above                                                  |
+
+The full PDS run logged 56 workerd exceptions and one RPC disposal warning, as in the first report. The focused file deliberately caused four private publication refusals and one failed SQL inventory read. It also logged the disposal warning. Vitest reported no unhandled errors. No browser, end-to-end suite, live bucket, remote client, deployment or hosted restart was exercised.
+
+Before the production corrections, the expanded focused suite exited 1 with 13 failed assertions and 28 passes. Two further regression cases brought the final count to 43. Separate assertions compared the `listitem` entry with `git show HEAD:packages/pds/src/validation.ts` and checked both documents for the refused formats and host instructions. Each exited 1 before its correction and 0 afterward. Comparing full Prettier output with the source confirmed that the original line break accounts for the entire formatting difference.
+
+All 57 planted faults below were applied separately to production source. Each named [test](../../packages/pds/test/member-media.test.ts) failed an assertion with exit 1 under the focused command plus `-t` and a matching title substring. The original contents were restored and checked after every run. Multiple faults in a row were separate runs.
+
+| Planted fault                                                                                                                      | Failing test                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Relabel an exchanged adapter                                                                                                       | rejects an exchanged adapter before dispatch                                      |
+| Allow a duplicate owner prefix                                                                                                     | refuses a duplicate prefix even if both directory rows agree                      |
+| Omit policy and limits from proof                                                                                                  | compares every host limit and placement in the independent proof                  |
+| Accept a changed namespace on restart · Accept a changed DID on restart                                                            | pins the owner and namespace on restart                                           |
+| Share one prefix                                                                                                                   | charges two owners separately for identical bytes under different prefixes        |
+| Allow an unregistered grant · Allow a generic permission · Admit another registered client                                         | requires a registered grant and an explicit blob permission                       |
+| Trust the declared type · Ignore the approved digest                                                                               | uses the actual picture type even under a forged image header                     |
+| Skip PNG pixel limit                                                                                                               | rejects malformed frames, metadata, excessive dimensions and ambiguous containers |
+| Check each chunk against the full allowance                                                                                        | stops an oversized stream before buffering the tail                               |
+| Skip the grant check at reservation                                                                                                | checks retirement at the end of the body before reserving or writing              |
+| Release the reference after retirement                                                                                             | withholds the reference on revocation during PUT                                  |
+| Release the reference at expiry                                                                                                    | withholds the reference at the exclusive grant end during PUT                     |
+| Reject a lost response retry · Charge again on reuse                                                                               | reuses a verified reservation after a lost answer and a duplicate retry           |
+| Discard an unsettled reservation on restart · Ignore a failed GET and try another PUT                                              | retries an absent PUT on the same incarnation after a storage error and eviction  |
+| Collect an abandoned stage during grace · Exclude abandoned writes from collection                                                 | collects a never-written file only after grace and confirmed deletion             |
+| Mark a writer ready before PUT                                                                                                     | charges before a late PUT and protects the writer during grace                    |
+| Allow an extra object                                                                                                              | admits one of two uploads racing for the last object and isolates exhaustion      |
+| Ignore charged bytes                                                                                                               | applies the byte ceiling independently of the object count                        |
+| Deny reuse after lowering the quota                                                                                                | keeps existing files when the allowance drops below usage after eviction          |
+| Accept the missing option                                                                                                          | fails closed on missing media configuration after files exist                     |
+| Disregard the collection limit · Eliminate grace                                                                                   | expires one stage and collects at most one settled file after grace               |
+| Return an empty inventory on SQL failure                                                                                           | never authorizes a delete after a failed inventory read                           |
+| Treat failed deletion as confirmed                                                                                                 | keeps the charge until a failed delete is confirmed on retry                      |
+| Omit reference checks                                                                                                              | keeps a renewed draft and rechecks references before deletion                     |
+| Keep media ready after an older write                                                                                              | preserves charges and stops collection after an older writer changes the head     |
+| Allow private create · Allow private put · Allow private batch update · Fall through to ordinary file lookup · List a staged entry | refuses references on all public and private write paths and serves no files      |
+| Allow a picture import                                                                                                             | rejects a picture import before replacing the destination                         |
+| Require managed grants without the option · Reject standalone uploads                                                              | keeps standalone staging and an unconfigured member unchanged                     |
+| Trust a corrupted retry · Allow an extra live stage                                                                                | checks the retry bytes before renewing and enforces the stage count               |
+| Keep old writers busy forever · Release the writer at the deadline without margin                                                  | admits another picture once the write deadline and margin have passed             |
+| Read bytes before deletion                                                                                                         | collects missing and damaged files without reading either object                  |
+| Send the retry unconditionally                                                                                                     | verifies a timed-out PUT arriving before its retry                                |
+| Skip the absent-file rewrite                                                                                                       | verifies a timed-out PUT arriving after its retry                                 |
+| Accept a lost condition without verification                                                                                       | does not certify different bytes on a lost PUT condition                          |
+| Skip the grant check after a miss                                                                                                  | refuses a repair if the grant retired during the missing-object read              |
+| Do not renew the retry window                                                                                                      | protects an active retry at collection time and renews its write window           |
+| Allow a deleted incarnation to be written                                                                                          | does not recreate a collected incarnation after a delayed missing-object read     |
+| Leave the write slot active at settlement                                                                                          | releases the writer slot when an upload settles                                   |
+| Count expired stages · Allow an expired intent to bypass the cap                                                                   | admits new stages at expiry without first running collection                      |
+| Drop query-form blob permissions                                                                                                   | checks both forms of blob permission without widening the grant                   |
+| Add an extra grant RPC                                                                                                             | uses eight remote calls for a 2 MB upload and again on a 4 KB chunk retry         |

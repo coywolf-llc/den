@@ -49,7 +49,9 @@ export async function approval(
 	row = member,
 	user = identity(),
 	scope = "atproto",
+	approvedClient = clientId,
 ) {
+	const clientId = approvedClient;
 	const { pair, jwk, dpopJkt } = await user;
 	const code = generateAuthCode(),
 		verifier = generateRandomToken();
@@ -153,9 +155,10 @@ export async function approval(
 		target = row,
 		body?: object,
 		proxy?: string,
+		raw?: { data: BodyInit; type: string },
 	) {
 		const url = "https://" + target.PDS_HOSTNAME + path;
-		const method = body ? "POST" : "GET";
+		const method = body || raw ? "POST" : "GET";
 		const ath = base64url.encode(
 			new Uint8Array(
 				await crypto.subtle.digest(
@@ -176,10 +179,11 @@ export async function approval(
 		return fetchMember(
 			new Request(url, {
 				method,
-				body: body && JSON.stringify(body),
+				body: raw?.data ?? (body && JSON.stringify(body)),
 				headers: {
 					...(proxy && { "atproto-proxy": proxy }),
 					...(body && { "Content-Type": "application/json" }),
+					...(raw && { "Content-Type": raw.type }),
 					Authorization: "DPoP " + tokens.access_token,
 					DPoP: proof,
 				},
