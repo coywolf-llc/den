@@ -18,6 +18,7 @@ const PLC_DIRECTORY = "https://plc.directory";
 const TIMEOUT_MS = 3000;
 
 export interface DidResolverOpts {
+	fetch?: typeof fetch;
 	plcUrl?: string;
 	timeout?: number;
 	didCache?: DidCache;
@@ -47,10 +48,10 @@ export class DidResolver {
 			methods: {
 				plc: new PlcDidDocumentResolver({
 					apiUrl: opts.plcUrl ?? PLC_DIRECTORY,
-					fetch: stubbableFetch,
+					fetch: opts.fetch ?? stubbableFetch,
 				}),
 				web: new WebDidDocumentResolver({
-					fetch: stubbableFetch,
+					fetch: opts.fetch ?? stubbableFetch,
 				}),
 			},
 		});

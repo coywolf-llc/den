@@ -180,6 +180,7 @@ export async function initializeMember(
 export async function bindMember(input: MemberEnv): Promise<Bound> {
 	// Snapshot the caller's selection before yielding to any other request.
 	const env = { ...input, MEMBER: { ...input.MEMBER } };
+	if (env.RELAY) env.RELAY = { ...env.RELAY };
 	const record = owner(env);
 	const account = stub(env, memberName(record.id));
 	if (!(await account.confirmMember(await proof(env, record))))

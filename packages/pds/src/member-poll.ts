@@ -1,3 +1,9 @@
+import {
+	changedDestination,
+	waitForHeaders,
+	withDeadline,
+	type TransportOptions,
+} from "./outbound";
 import { memberIdentity, type MemberIdentity } from "./account-routing";
 import { createServiceJwt, getSigningKeypair } from "./service-auth";
 
@@ -11,11 +17,7 @@ export interface MemberPoll {
 	repliesOnly?: boolean;
 }
 
-export interface MemberPollOptions {
-	/** Trusted host code only. Send the supplied request unchanged, with no redirects or retries. */
-	transport?: (request: Request) => Promise<Response>;
-	signal?: AbortSignal;
-}
+export type MemberPollOptions = TransportOptions;
 
 export type MemberPollScope = Readonly<
 	ReturnType<typeof memberIdentity> & {
@@ -105,10 +107,8 @@ export async function pollMemberAppView(
 			? await transport(new Request(url, init))
 			: await fetch(url, init);
 		if (
-			response.redirected ||
-			(response.type as string) === "opaqueredirect" ||
-			(response.status >= 300 && response.status < 400) ||
-			(response.url && response.url !== url)
+			changedDestination(response, url) ||
+			(response.status >= 300 && response.status < 400)
 		) {
 			void response.body?.cancel().catch(() => {}); // Preserve the redirect failure.
 			throw new Error("Unexpected AppView redirect or address");
@@ -120,159 +120,4 @@ export async function pollMemberAppView(
 	if (!parent && !transport)
 		return await waitForHeaders(AbortSignal.timeout(12_000), read);
 	return await withDeadline(parent, read);
-}
-
-// Race the whole operation, including callbacks that ignore their signal.
-// Once headers arrive the body owns the same deadline until it closes.
-async function withDeadline(
-	parent: AbortSignal | undefined,
-	run: (signal: AbortSignal) => Promise<Response>,
-) {
-	const controller = new AbortController();
-	const { signal } = controller;
-	const abort = () => controller.abort(parent?.reason);
-	parent?.addEventListener("abort", abort);
-	const timer = setTimeout(() => {
-		controller.abort(
-			new DOMException("AppView poll timed out", "TimeoutError"),
-		);
-	}, 12_000);
-	const finish = () => {
-		clearTimeout(timer);
-		parent?.removeEventListener("abort", abort);
-	};
-	return await waitForHeaders(signal, run, finish);
-}
-
-async function waitForHeaders(
-	signal: AbortSignal,
-	run: (signal: AbortSignal) => Promise<Response>,
-	finish?: () => void,
-) {
-	let rejectWait!: () => void;
-	const interrupted = new Promise<never>((_, reject) => {
-		rejectWait = () => reject(signal.reason);
-		signal.addEventListener("abort", rejectWait);
-	});
-	const pending = run(signal);
-	let streaming = false;
-	try {
-		const response = await Promise.race([pending, interrupted]);
-		signal.throwIfAborted();
-		if (!finish || !response.body) return response;
-		const result = streamPage(response, response.body, signal, finish);
-		streaming = true;
-		return result;
-	} catch (error) {
-		// A transport may ignore cancellation and deliver headers later.
-		void pending.then((response) => response.body?.cancel()).catch(() => {}); // Preserve the original failure.
-		throw error;
-	} finally {
-		signal.removeEventListener("abort", rejectWait);
-		if (!streaming) finish?.();
-	}
-}
-
-function streamPage(
-	response: Response,
-	body: ReadableStream<Uint8Array>,
-	signal: AbortSignal,
-	finish: () => void,
-) {
-	const reader = body.getReader();
-	let closed = false;
-	let abort: () => void;
-	function close(cancel: boolean, reason?: unknown) {
-		if (closed) return;
-		closed = true;
-		signal.removeEventListener("abort", abort);
-		finish();
-		// Do not let an unresponsive source hold the caller open during cleanup.
-		if (cancel) void reader.cancel(reason).catch(() => {}); // Caller already cancelled or received the error.
-		reader.releaseLock();
-	}
-	const stream = new ReadableStream<Uint8Array>(
-		{
-			start(controller) {
-				abort = () => {
-					controller.error(signal.reason);
-					close(true, signal.reason);
-				};
-				signal.addEventListener("abort", abort);
-			},
-			async pull(controller) {
-				try {
-					const chunk = await reader.read();
-					if (closed) return;
-					if (chunk.done) {
-						controller.close();
-						close(false);
-					} else controller.enqueue(chunk.value);
-				} catch (error) {
-					if (!closed) controller.error(error);
-					close(true, error);
-				}
-			},
-			cancel(reason) {
-				close(true, reason);
-			},
-		},
-		{ highWaterMark: 0 },
-	);
-	try {
-		return typeof IdentityTransformStream === "undefined"
-			? new Response(stream, response)
-			: new PageResponse(stream, response);
-	} catch (error) {
-		close(true, error);
-		throw error;
-	}
-}
-
-// workerd reports a second, unhandled rejection when a JS stream errors
-// during a whole-body read. Adapt only those reads to a native stream.
-// Streaming callers need direct cancellation even before the first byte.
-class PageResponse extends Response {
-	private consume() {
-		if (this.bodyUsed) throw new TypeError("Response body already used");
-		const reader = this.body!.getReader();
-		const { readable, writable } = new IdentityTransformStream();
-		const writer = writable.getWriter();
-		void writer.closed.catch(() => {}); // The receiving side reports aborts.
-		void (async () => {
-			try {
-				while (true) {
-					const { done, value } = await reader.read();
-					if (done) break;
-					await writer.write(value);
-				}
-				await writer.close();
-			} catch (error) {
-				void reader.cancel(error).catch(() => {}); // Preserve the original read failure.
-				void writer.abort(error).catch(() => {}); // Receiver may already have closed.
-			} finally {
-				reader.releaseLock();
-				writer.releaseLock();
-			}
-		})();
-		return new Response(readable, this);
-	}
-	override async arrayBuffer() {
-		return await this.consume().arrayBuffer();
-	}
-	override async bytes() {
-		return await this.consume().bytes();
-	}
-	override async text() {
-		return await this.consume().text();
-	}
-	override async json<T>() {
-		return await this.consume().json<T>();
-	}
-	override async blob() {
-		return await this.consume().blob();
-	}
-	override async formData() {
-		return await this.consume().formData();
-	}
 }

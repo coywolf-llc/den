@@ -1,6 +1,7 @@
 import type { AuthVariables } from "./middleware/auth";
 import type { AccountDurableObject } from "./account-do";
 import type { SpaceDurableObject, SpaceIndexDurableObject } from "./spaces";
+import type { RelayOptions } from "./relay";
 
 /**
  * Data location options for Durable Object placement.
@@ -68,6 +69,8 @@ export interface PDSEnv {
 	 * https://bsky.network
 	 */
 	RELAYS?: string;
+	/** Trusted per-operation controls for passive checks and private recovery. */
+	RELAY?: RelayOptions;
 	/**
 	 * Atproto spaces (alpha). Unset or anything but "true" disables every
 	 * space and memberspace route; they fall through to the proxy like any

@@ -14,16 +14,13 @@ export { AccountDurableObject } from "./account-do";
 export { SpaceDurableObject, SpaceIndexDurableObject } from "./spaces";
 export type { PDSEnv, DataLocation } from "./types";
 
-export {
-	memberObjectId,
-	type MemberEnv,
-	type MemberIdentity,
-} from "./account-routing";
+export { memberObjectId, type MemberIdentity } from "./account-routing";
+import { streamResult, type TransportOptions } from "./outbound";
 import {
 	getAccountDO,
 	bindMember,
 	confirmed,
-	type MemberEnv,
+	type MemberEnv as DirectoryMember,
 } from "./account-routing";
 import { Hono } from "hono";
 import { recoverRelay } from "./relay";
@@ -59,6 +56,11 @@ import {
 import type { PDSEnv } from "./types";
 
 import { version } from "../package.json" with { type: "json" };
+
+export interface MemberEnv extends DirectoryMember {
+	/** Trusted per-request controls for the proxy and its service lookups. */
+	PROXY?: TransportOptions;
+}
 
 // The caller supplies the resolved account on each dispatch.
 const required = [
@@ -645,6 +647,11 @@ export async function fetchMember(
 		return new Response(null, { status: 404 });
 	let bound;
 	try {
+		// Hold the route and credentials fixed while confirming the member.
+		if (env.PROXY?.transport || env.PROXY?.signal) {
+			env = { ...env, PROXY: { ...env.PROXY } };
+			request = new Request(request);
+		}
 		bound = await bindMember(env);
 	} catch {
 		return new Response(null, {
@@ -652,7 +659,10 @@ export async function fetchMember(
 			headers: { "Cache-Control": "no-store" },
 		});
 	}
-	return app.fetch(request, bound, ctx);
+	const response = await app.fetch(request, bound, ctx);
+	return env.PROXY?.transport || env.PROXY?.signal
+		? streamResult(response)
+		: response;
 }
 
 export default app;

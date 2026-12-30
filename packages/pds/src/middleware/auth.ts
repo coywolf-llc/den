@@ -1,6 +1,9 @@
 import type { Context, Next } from "hono";
 import {
 	ScopeMissingError,
+	grantEnd,
+	isTokenValid,
+	type TokenData,
 	type ScopePermissionsTransition,
 	permissionsFor,
 } from "@coywolf/den-oauth-provider";
@@ -8,12 +11,31 @@ import { verifyServiceJwt } from "../service-auth";
 import { verifyAccessToken, TokenExpiredError } from "../session";
 import { getProvider } from "../oauth";
 import type { PDSEnv } from "../types";
+import { getAccountDO } from "../account-routing";
 
 export interface AuthInfo {
 	did: string;
 	scope: string;
 	/** How the request authenticated */
 	method: "static" | "session" | "app-password" | "service" | "oauth";
+	/** Recheck the verified grant after asynchronous service signing. */
+	current?: () => Promise<boolean>;
+}
+
+// Re-reading the grant does not consume the one-use DPoP proof again.
+export async function serviceGrantCurrent(env: PDSEnv, verified: TokenData) {
+	using store = await getAccountDO(env).authStore();
+	const live = await store.getTokenByAccess(verified.accessToken);
+	if (!live || !isTokenValid(live)) return false;
+	const end = grantEnd(live, env.OAUTH_MAX_GRANT_SECONDS);
+	return (
+		live.sub === env.DID &&
+		live.sub === verified.sub &&
+		live.clientId === verified.clientId &&
+		live.dpopJkt === verified.dpopJkt &&
+		live.scope === verified.scope &&
+		Date.now() < Math.min(live.accessExpiresAt, end ?? Infinity)
+	);
 }
 
 export type AuthVariables = {
@@ -160,6 +182,7 @@ export async function requireAuth(
 			did: tokenData.sub,
 			scope: tokenData.scope,
 			method: "oauth",
+			current: () => serviceGrantCurrent(c.env, tokenData),
 		});
 		return next();
 	}
