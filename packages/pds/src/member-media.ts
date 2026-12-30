@@ -1,8 +1,16 @@
 import type { Context } from "hono";
 import type { AuthedAppEnv } from "./types";
-import { bindMember, mediaStore, type MemberEnv } from "./account-routing";
+import type { Publication } from "./repo/member-write";
+import { pokeRelaysIfUnheard } from "./relay";
+import {
+	bindMember,
+	mediaStore,
+	memberProof,
+	getAccountDO,
+	type MemberEnv,
+} from "./account-routing";
 import { pictureCid, type MemberMedia } from "./member-media-storage";
-import { mediaDeadlineMs } from "./member-media-store";
+import { mediaDeadlineMs, isPictureCid } from "./member-media-store";
 import { pictureType } from "./member-picture";
 
 const uploadStatus = {
@@ -185,5 +193,117 @@ export function collectMemberMedia(member: MemberEnv) {
 			}
 		}
 		return { deleted, failed };
+	});
+}
+
+const writeStatus = {
+	...uploadStatus,
+	InvalidRecord: 400,
+	InvalidRequest: 400,
+	InvalidSwap: 400,
+	RecordAlreadyExists: 409,
+	MediaStageExpired: 400,
+	MediaNotFound: 400,
+} as const;
+
+export async function publishMemberRecords(
+	c: Context<AuthedAppEnv>,
+	env: MemberEnv & { MEDIA: MemberMedia },
+	request: Publication,
+	batch = false,
+) {
+	const grant = c.get("auth").mediaGrant;
+	if (!grant)
+		return c.json(
+			{ error: "InvalidGrant", message: "A member grant is required" },
+			401,
+		);
+	const account = getAccountDO(env);
+	try {
+		const result = await bounded(async (signal) => {
+			const end = Math.min(grant.end, Date.now() + mediaDeadlineMs);
+			using repo = await account.repo();
+			signal.throwIfAborted();
+			return await repo.publish(
+				memberProof(env),
+				{ ...grant, end },
+				{ ...request, intents: env.MEDIA_INTENTS },
+				async (files) => {
+					for (const file of files) {
+						signal.throwIfAborted();
+						if (!(await env.MEDIA.storage.read(file, signal)))
+							throw new Error("MediaUnavailable");
+					}
+					signal.throwIfAborted();
+				},
+			);
+		});
+		if (!result) return c.json({});
+		pokeRelaysIfUnheard(env, account);
+		if (batch) return c.json(result);
+		const { uri, cid, validationStatus } = result.results[0]!;
+		return c.json({ commit: result.commit, uri, cid, validationStatus });
+	} catch (err) {
+		const error =
+			err instanceof Error && Object.hasOwn(writeStatus, err.message)
+				? (err.message as keyof typeof writeStatus)
+				: "MediaUnavailable";
+		return c.json(
+			{ error, message: "Managed record write refused" },
+			writeStatus[error],
+		);
+	}
+}
+
+/** For the host's isolated file origin. Recheck the current directory row
+ * independently of the repository, including after a slow object read.
+ * Null is a denial. Rejection means unavailable, never a missing picture. */
+export function readMemberPicture(
+	member: MemberEnv,
+	cid: string,
+	authorize: (signal: AbortSignal) => Promise<boolean>,
+) {
+	return bounded(async (signal) => {
+		async function allowed() {
+			signal.throwIfAborted();
+			const decision = await authorize(signal);
+			if (typeof decision !== "boolean") throw new Error("MediaUnavailable");
+			return decision;
+		}
+		if (!isPictureCid(cid) || member.MEMBER.active !== true) return null;
+		const env = await bindMember(member);
+		if (!env.MEDIA) throw new Error("MediaUnavailable");
+		using store = await mediaStore(env);
+		if (!(await allowed())) return null;
+		const file = await store.publicFile(cid);
+		if (!file) return null;
+		const bytes = await env.MEDIA.storage.read(file, signal);
+		if (!bytes) throw new Error("MediaUnavailable");
+		if (!(await allowed())) return null;
+		const current = await store.publicFile(cid);
+		signal.throwIfAborted();
+		if (
+			!current ||
+			current.incarnation !== file.incarnation ||
+			current.generation !== file.generation ||
+			current.size !== file.size ||
+			current.mime !== file.mime
+		)
+			return null;
+		return { bytes, mimeType: file.mime, size: file.size };
+	});
+}
+
+export function publicPicture(env: MemberEnv, cid: string) {
+	return bounded(async () => {
+		using store = await mediaStore(env);
+		return store.publicFile(cid);
+	});
+}
+
+export function publicPictures(env: MemberEnv, limit: number, cursor?: string) {
+	return bounded(async () => {
+		using store = await mediaStore(env);
+		return store.listPublic(limit, cursor);
 	});
 }

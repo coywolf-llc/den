@@ -1,3 +1,4 @@
+import { pictureType } from "./member-picture";
 import { CODEC_RAW, create, toString } from "@atcute/cid";
 
 export type MediaFile = {
@@ -83,6 +84,9 @@ export function createMemberMediaStorage(
 				}
 				if (offset !== file.size || (await pictureCid(bytes)) !== file.cid)
 					throw new Error("Unexpected media digest");
+				// A later upload limit must not hide an existing derivative.
+				if (pictureType(bytes, ceilings.maxPixels) !== file.mime)
+					throw new Error("Unexpected media type");
 				signal.throwIfAborted();
 				return bytes;
 			} finally {
@@ -109,6 +113,8 @@ const ceilings = {
 };
 
 export interface MemberMedia {
+	/** Canonical HTTPS origin dedicated to public files. */
+	origin?: string;
 	storage: MemberMediaStorage;
 	clientId: string;
 	policy: 1;
@@ -135,5 +141,19 @@ export function resolveMedia(media: MemberMedia, id: DurableObjectId) {
 			throw new Error("Invalid member media limit");
 		limits[name] = value;
 	}
-	return { placement, policy: media.policy, clientId: media.clientId, limits };
+	const { origin } = media;
+	if (
+		origin !== undefined &&
+		(typeof origin !== "string" ||
+			!origin.startsWith("https://") ||
+			new URL(origin).origin !== origin)
+	)
+		throw new Error("Invalid media origin");
+	return {
+		placement,
+		policy: media.policy,
+		clientId: media.clientId,
+		limits,
+		origin,
+	};
 }

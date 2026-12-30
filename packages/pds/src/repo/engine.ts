@@ -1,3 +1,9 @@
+import type { MediaGrant, MemberMediaStore } from "../member-media-store";
+import {
+	writeMemberRecords,
+	type Publication,
+	type VerifyPictures,
+} from "./member-write";
 import {
 	Repo,
 	WriteOpAction,
@@ -243,6 +249,39 @@ export class RepoEngine {
 		return { records, cursor: hasMore ? rkey : undefined };
 	}
 
+	async publish(
+		ledger: MemberMediaStore,
+		grant: MediaGrant,
+		request: Publication,
+		verify: VerifyPictures,
+	) {
+		if (!this.storage.managedMedia) throw new Error(mediaClosed);
+		try {
+			const keypair = (this.keypair ??= await Secp256k1Keypair.import(
+				this.signingKey,
+			));
+			const committed = await writeMemberRecords(
+				this.storage,
+				this.sequencer,
+				this.did,
+				keypair,
+				ledger,
+				grant,
+				request,
+				verify,
+			);
+			if (!committed) return null;
+			if (!committed.event) return committed.result;
+			// Drop the old MST before yielding to subscribers or readers.
+			this.invalidate();
+			await this.broadcast(committed.event);
+			return committed.result;
+		} catch (error) {
+			this.invalidate();
+			throw error;
+		}
+	}
+
 	/**
 	 * Create a record.
 	 */
@@ -259,8 +298,7 @@ export class RepoEngine {
 		commit: { cid: string; rev: string };
 		validationStatus?: ValidationStatus;
 	}> {
-		if (this.storage.managedMedia && containsMedia(record))
-			throw new Error(mediaClosed);
+		if (this.storage.managedMedia) throw new Error(mediaClosed);
 		await this.ensureActive();
 		const repo = await this.getRepo();
 		if (swapCommit !== undefined && swapCommit !== repo.cid.toString())
@@ -354,6 +392,7 @@ export class RepoEngine {
 		rkey: string,
 		conditions?: PutConditions,
 	): Promise<{ commit: { cid: string; rev: string } } | null> {
+		if (this.storage.managedMedia) throw new Error(mediaClosed);
 		await this.ensureActive();
 		const repo = await this.getRepo();
 		const keypair = await this.getKeypair();
@@ -438,8 +477,7 @@ export class RepoEngine {
 		commit: { cid: string; rev: string };
 		validationStatus?: ValidationStatus;
 	}> {
-		if (this.storage.managedMedia && containsMedia(record))
-			throw new Error(mediaClosed);
+		if (this.storage.managedMedia) throw new Error(mediaClosed);
 		await this.ensureActive();
 		const repo = await this.getRepo();
 		const keypair = await this.getKeypair();
@@ -551,11 +589,7 @@ export class RepoEngine {
 			validationStatus?: ValidationStatus;
 		}>;
 	}> {
-		if (
-			this.storage.managedMedia &&
-			writes.some((write) => containsMedia(write.value))
-		)
-			throw new Error(mediaClosed);
+		if (this.storage.managedMedia) throw new Error(mediaClosed);
 		await this.ensureActive();
 
 		// Spec limit: at most 200 operations per #commit.

@@ -4,7 +4,7 @@ export {
 	type MemberMedia,
 	type MemberMediaStorage,
 } from "./member-media-storage";
-export { collectMemberMedia } from "./member-media";
+export { collectMemberMedia, readMemberPicture } from "./member-media";
 export {
 	pollMemberAppView,
 	type MemberPoll,
@@ -650,7 +650,10 @@ export async function fetchMember(
 		url.username ||
 		url.password
 	)
-		return new Response(null, { status: 404 });
+		return new Response(null, {
+			status: 404,
+			...(env?.MEDIA ? { headers: { "Cache-Control": "no-store" } } : {}),
+		});
 	let bound;
 	try {
 		// Hold the route and credentials fixed while confirming the member.
@@ -666,6 +669,13 @@ export async function fetchMember(
 		});
 	}
 	const response = await app.fetch(request, bound, ctx);
+	if (
+		bound.MEDIA &&
+		/^\/xrpc\/com\.atproto\.(?:repo\.(?:createRecord|putRecord|deleteRecord|applyWrites|uploadBlob|importRepo)|sync\.(?:getBlob|listBlobs))$/.test(
+			url.pathname,
+		)
+	)
+		response.headers.set("Cache-Control", "no-store");
 	return env.PROXY?.transport || env.PROXY?.signal
 		? streamResult(response)
 		: response;

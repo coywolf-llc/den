@@ -122,6 +122,17 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 					this.#memberProof
 						? () => this.firehose!.closeSubscribers()
 						: undefined,
+					media
+						? (proof) => {
+								if (!this.confirmMember(proof))
+									throw new Error("MediaUnavailable");
+								return new MemberMediaStore(
+									this.ctx.storage,
+									this.env.DID,
+									media,
+								);
+							}
+						: undefined,
 				);
 				this.storageInitialized = true;
 

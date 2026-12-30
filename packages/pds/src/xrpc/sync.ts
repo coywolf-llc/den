@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { isDid, isNsid, isRecordKey } from "@atcute/lexicons/syntax";
 import type { AccountDurableObject } from "../account-do.js";
 import type { AppEnv } from "../types.js";
+import { publicPicture, publicPictures } from "../member-media";
 import { hasMemberMedia } from "../account-routing";
 import { detectContentType } from "../format.js";
 
@@ -171,7 +172,26 @@ export async function listBlobs(
 	c: Context<AppEnv>,
 	_accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<Response> {
-	if (hasMemberMedia(c.env)) c.header("Cache-Control", "no-store");
+	if (hasMemberMedia(c.env)) {
+		c.header("Cache-Control", "no-store");
+		if (c.req.query("did") !== c.env.DID || c.req.queries("did")?.length !== 1)
+			return c.body(null, 404);
+		const limit = Number(c.req.query("limit") ?? 500);
+		if (!Number.isSafeInteger(limit) || limit < 1)
+			return c.json({ error: "InvalidRequest" }, 400);
+		try {
+			const page = await publicPictures(
+				c.env,
+				Math.min(1000, limit),
+				c.req.query("cursor"),
+			);
+			if (!page) return c.body(null, 404);
+			if ("error" in page) return c.json(page, 400);
+			return c.json(page);
+		} catch {
+			return c.json({ error: "MediaUnavailable" }, 503);
+		}
+	}
 	const did = c.req.query("did");
 
 	if (!did) {
@@ -293,8 +313,29 @@ export async function getBlob(
 	c: Context<AppEnv>,
 	_accountDO: DurableObjectStub<AccountDurableObject>,
 ): Promise<Response> {
-	if (hasMemberMedia(c.env))
-		return c.body(null, 404, { "Cache-Control": "no-store" });
+	if (hasMemberMedia(c.env)) {
+		c.header("Cache-Control", "no-store");
+		const { origin } = c.env.MEDIA;
+		const cid = c.req.query("cid");
+		if (
+			!origin ||
+			!cid ||
+			c.req.query("did") !== c.env.DID ||
+			c.req.queries("did")?.length !== 1 ||
+			c.req.queries("cid")?.length !== 1 ||
+			c.req.header("Range") !== undefined
+		)
+			return c.body(null, 404);
+		try {
+			if (!(await publicPicture(c.env, cid))) return c.body(null, 404);
+			const url = new URL("/xrpc/com.atproto.sync.getBlob", origin);
+			url.searchParams.set("did", c.env.DID);
+			url.searchParams.set("cid", cid);
+			return c.body(null, 307, { Location: url.href });
+		} catch {
+			return c.body(null, 503);
+		}
+	}
 	const did = c.req.query("did");
 	const cid = c.req.query("cid");
 
