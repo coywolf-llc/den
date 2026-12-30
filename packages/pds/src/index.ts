@@ -2,6 +2,7 @@
 export {
 	pollMemberAppView,
 	type MemberPoll,
+	type MemberPollOptions,
 	type MemberPollScope,
 } from "./member-poll";
 export {
