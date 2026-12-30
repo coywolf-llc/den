@@ -11,6 +11,9 @@ import {
 	fetchMember,
 	readMemberPicture,
 	collectMemberMedia,
+	importMemberRepository,
+	retireMemberWriter,
+	readMemberMediaUsage,
 	type MemberEnv,
 } from "../src/index";
 import { pictureCid } from "../src/member-media-storage";
@@ -52,9 +55,9 @@ async function publisher(row: MemberEnv, permission = scope) {
 	const tokens = await flow.exchange();
 	const send = (name: string, body: object, target = row) =>
 		flow.resource(tokens, base + name, target, { repo: target.DID, ...body });
-	const upload = async (bytes: Uint8Array = png, intent = "draft") => {
+	const attemptUpload = async (bytes: Uint8Array, intent: string) => {
 		const cid = await pictureCid(bytes);
-		const res = await flow.resource(
+		return flow.resource(
 			tokens,
 			base + "uploadBlob",
 			{ ...row, MEDIA_APPROVAL: { cid, intent } },
@@ -62,13 +65,16 @@ async function publisher(row: MemberEnv, permission = scope) {
 			undefined,
 			{ data: bytes, type: "image/png" },
 		);
+	};
+	const upload = async (bytes: Uint8Array = png, intent = "draft") => {
+		const res = await attemptUpload(bytes, intent);
 		expect(res.status).toBe(200);
 		return (await res.json<{ blob: BlobRef }>()).blob;
 	};
 	const create = (rkey: string, ...blobs: BlobRef[]) =>
 		send("createRecord", { collection, rkey, record: post(...blobs) });
 	const remove = (rkey: string) => send("deleteRecord", { collection, rkey });
-	return { send, upload, create, remove, receipt };
+	return { send, upload, attemptUpload, create, remove, receipt };
 }
 
 function read(row: MemberEnv, cid?: string, query = "") {
@@ -1088,4 +1094,328 @@ it("keeps the same head on an unconditional put retry and absent delete", async 
 	expect(repeated.commit).toEqual(created.commit);
 	await success(await remove(now()));
 	expect(await snapshot(a)).toEqual(before);
+});
+
+// Dedicated objects so eviction, retirement and deliberate SQL changes cannot
+// influence other members in this shared workerd instance.
+function pauseMember(i: number, bucket = env.BLOBS!) {
+	return mediaMember(rows[i % 6]!, bucket, 26 + Math.floor(i / 6));
+}
+
+async function published(i: number) {
+	const io = observe();
+	const a = pauseMember(i, io.storage);
+	const client = await publisher(a);
+	const blob = await client.upload();
+	const { commit } = await success(await client.create(now(), blob));
+	const expected = {
+		id: a.MEMBER.id,
+		did: a.DID,
+		publicKey: a.SIGNING_KEY_PUBLIC,
+		keyGeneration: a.MEMBER.keyGeneration,
+		head: commit.cid,
+		rev: commit.rev,
+	};
+	return { a, io, client, blob, cid: blob.ref.$link, expected };
+}
+
+function activity(
+	a: MemberEnv,
+	method: "deactivateAccount" | "activateAccount",
+) {
+	return fetchMember(
+		new Request(
+			"https://" + a.PDS_HOSTNAME + "/xrpc/com.atproto.server." + method,
+			{
+				method: "POST",
+				headers: { Authorization: "Bearer " + a.AUTH_TOKEN },
+			},
+		),
+		a,
+		createExecutionContext(),
+	);
+}
+
+async function refusedResume(a: MemberEnv, code = "MediaSealRequired") {
+	using repo = await account(a).repo();
+	await expect(Promise.resolve(repo.activateAccount())).rejects.toThrow(code);
+	const response = await activity(a, "activateAccount");
+	expect(response.status).toBe(409);
+	expect(await response.json()).toEqual({ error: code });
+	await expect(change(a, "UPDATE repo_state SET active=1")).rejects.toThrow(
+		"MediaSealRequired",
+	);
+	expect(await repo.getActive()).toBe(false);
+	await denied(await read(a));
+}
+
+it("resumes four pictures twice across pauses and eviction without bucket reads", async () => {
+	const io = observe(),
+		a = pauseMember(0, io.storage);
+	const { upload, create } = await publisher(a);
+	const pictures = [png, second, jpg, variant(7)];
+	const blobs: BlobRef[] = [];
+	for (const bytes of pictures) blobs.push(await upload(bytes, now()));
+	await success(await create(now(), ...blobs));
+	const before = await snapshot(a);
+	const cids = blobs.map((b) => b.ref.$link);
+	for (let round = 1; round <= 2; round++) {
+		io.get.mockClear();
+		{
+			using repo = await account(a).repo();
+			await repo.deactivateAccount();
+			await repo.deactivateAccount();
+		}
+		await evictDurableObject(account(a));
+		using repo = await account(a).repo();
+		await expect(
+			Promise.resolve(repo.activateAccount()),
+		).resolves.toBeUndefined();
+		const after = await snapshot(a);
+		expect(after.head).toEqual(before.head);
+		expect(after.index.generation).toBe(
+			Number(before.index.generation) + 2 * round,
+		);
+		expect(after.index.indexedGeneration).toBe(after.index.generation);
+		expect(after.refs).toEqual(before.refs);
+		expect(after.files).toEqual(before.files);
+		expect(await (await read(a)).json()).toEqual({ cids: [...cids].sort() });
+		for (const cid of cids) expect((await read(a, cid)).status).toBe(307);
+		expect(io.get).not.toHaveBeenCalled();
+		for (const [n, cid] of cids.entries())
+			expect((await readMemberPicture(a, cid, allow))?.bytes).toEqual(
+				pictures[n],
+			);
+	}
+	expect(io.put).toHaveBeenCalledTimes(4);
+	expect(io.remove).not.toHaveBeenCalled();
+});
+
+it("pauses and resumes through the normal HTTP routes", async () => {
+	const { a, cid } = await published(1);
+	expect((await activity(a, "deactivateAccount")).status).toBe(200);
+	await denied(await read(a, cid));
+	expect((await activity(a, "activateAccount")).status).toBe(200);
+	expect((await read(a, cid)).status).toBe(307);
+});
+
+it("keeps pictures, listings, writes, publication, uploads and collection off while paused", async () => {
+	const { a, cid, blob, client, io } = await published(2);
+	await client.upload(second, "unused");
+	await change(
+		a,
+		"UPDATE member_stage SET expires=0; UPDATE member_file SET due=1",
+	);
+	using repo = await account(a).repo();
+	await repo.deactivateAccount();
+	const paused = await snapshot(a);
+	io.get.mockClear();
+	io.put.mockClear();
+	await denied(await read(a, cid));
+	await denied(await read(a));
+	expect(await readMemberPicture(a, cid, allow)).toBeNull();
+	await error(await client.create(now()), "MediaClosed");
+	await error(await client.create(now(), blob), "MediaClosed");
+	await error(await client.attemptUpload(jpg, "blocked"), "MediaClosed");
+	expect(await collectMemberMedia(a)).toEqual({ deleted: 0, failed: 0 });
+	expect(io.get).not.toHaveBeenCalled();
+	expect(io.put).not.toHaveBeenCalled();
+	expect(io.remove).not.toHaveBeenCalled();
+	expect(await snapshot(a)).toEqual(paused);
+});
+
+it.each([
+	[
+		"older same-head write",
+		3,
+		"UPDATE repo_state SET root_cid=root_cid,rev=rev; UPDATE member_media SET phase='ready',indexedGeneration=generation",
+	],
+	[
+		"block change",
+		4,
+		"UPDATE blocks SET bytes=x'00' WHERE cid IN (SELECT recordCid FROM record_blob)",
+	],
+	["reference change", 5, "UPDATE record_blob SET declaredSize=declaredSize+1"],
+	["file change", 6, "UPDATE member_file SET incarnation='replacement'"],
+	["reference deletion", 7, "DELETE FROM record_blob"],
+	["file deletion", 8, "DELETE FROM member_file"],
+	[
+		"paired generation change",
+		9,
+		"UPDATE member_media SET generation=generation+1,indexedGeneration=indexedGeneration+1",
+	],
+	["revision change", 10, "UPDATE repo_state SET rev='different'"],
+	[
+		"index generation change",
+		11,
+		"UPDATE member_media SET indexedGeneration=indexedGeneration+1",
+	],
+] as const)("refuses resume after a paused %s", async (_, i, sql) => {
+	const { a } = await published(i);
+	{
+		using repo = await account(a).repo();
+		await repo.deactivateAccount();
+	}
+	await change(a, sql);
+	await evictDurableObject(account(a));
+	await refusedResume(a);
+});
+
+it("requires a seal after importing the same head during a pause", async () => {
+	const { a, expected } = await published(12);
+	const response = await account(a).fetch(
+		"https://" + a.PDS_HOSTNAME + "/xrpc/com.atproto.sync.getRepo",
+	);
+	const car = new Uint8Array(await response.arrayBuffer());
+	using repo = await account(a).repo();
+	await repo.deactivateAccount();
+	await importMemberRepository(a, expected, car);
+	await refusedResume(a);
+	expect((await snapshot(a)).refs[0]?.visible).toBe(0);
+});
+
+it("refuses a retired writer that was paused while ready", async () => {
+	const { a, expected } = await published(13);
+	using repo = await account(a).repo();
+	await repo.deactivateAccount();
+	await retireMemberWriter(a, expected);
+	await refusedResume(a, "WriterRetired");
+});
+
+it("keeps an already closed account closed through a pause", async () => {
+	const { a } = await published(14);
+	await change(a, "UPDATE member_media SET phase='closed'");
+	using repo = await account(a).repo();
+	await repo.deactivateAccount();
+	await refusedResume(a);
+	expect((await snapshot(a)).index.phase).toBe("closed");
+});
+
+it("ignores draft expiry during a pause and keeps the live picture", async () => {
+	const { a, cid, client } = await published(15);
+	const draft = await client.upload(second, "expires");
+	expect((await readMemberMediaUsage(a)).activeStages).toBe(1);
+	using repo = await account(a).repo();
+	await repo.deactivateAccount();
+	await change(a, "UPDATE member_stage SET expires=0");
+	expect((await readMemberMediaUsage(a)).activeStages).toBe(0);
+	await expect(
+		Promise.resolve(repo.activateAccount()),
+	).resolves.toBeUndefined();
+	await error(await client.create(now(), draft), "MediaStageExpired");
+	expect((await read(a, cid)).status).toBe(307);
+});
+
+it("enforces pause checks on older SQL activation and simultaneous head writes", async () => {
+	const { a, cid } = await published(16);
+	await change(a, "UPDATE repo_state SET active=0");
+	await expect(
+		change(a, "UPDATE repo_state SET root_cid=root_cid,active=1"),
+	).rejects.toThrow("MediaSealRequired");
+	await expect(
+		change(a, "UPDATE repo_state SET active=1"),
+	).resolves.toBeUndefined();
+	expect((await read(a, cid)).status).toBe(307);
+	await change(
+		a,
+		"UPDATE repo_state SET active=0; UPDATE member_file SET size=size+1",
+	);
+	await expect(change(a, "UPDATE repo_state SET active=1")).rejects.toThrow(
+		"MediaSealRequired",
+	);
+	await expect(
+		change(
+			a,
+			"INSERT OR REPLACE INTO repo_state SELECT id,root_cid,rev,seq,1,email,blob_index FROM repo_state",
+		),
+	).rejects.toThrow("MediaSealRequired");
+});
+
+it("requires a seal after reset during a pause", async () => {
+	const { a } = await published(17);
+	using repo = await account(a).repo();
+	await repo.deactivateAccount();
+	await repo.resetMigration();
+	await refusedResume(a);
+});
+
+it("does not infer a pause for a new inactive destination", async () => {
+	const a = pauseMember(18);
+	using repo = await account(a).repo();
+	expect(await repo.getActive()).toBe(false);
+	await refusedResume(a);
+});
+
+it("keeps a late upload private across a pause", async () => {
+	const { a, client, io, cid } = await published(24);
+	using repo = await account(a).repo();
+	io.put.mockImplementationOnce(async (key, body) => {
+		await repo.deactivateAccount();
+		return (await env.BLOBS!.put(key, body))!;
+	});
+	await error(await client.attemptUpload(second, "late"), "MediaClosed");
+	expect(await readMemberMediaUsage(a)).toMatchObject({
+		usedObjects: 2,
+		activeStages: 1,
+	});
+	expect((await snapshot(a)).files).toContainEqual(
+		expect.objectContaining({ state: "writing" }),
+	);
+	await expect(
+		Promise.resolve(repo.activateAccount()),
+	).resolves.toBeUndefined();
+	expect((await read(a, cid)).status).toBe(307);
+	await denied(await read(a, await pictureCid(second)));
+});
+
+it("retries a claimed deletion after the pause without touching a live file", async () => {
+	const { a, client, io, cid } = await published(25);
+	await client.upload(second, "unused");
+	await change(
+		a,
+		"UPDATE member_stage SET expires=0; UPDATE member_file SET due=1",
+	);
+	using repo = await account(a).repo();
+	io.remove.mockImplementationOnce(async (key) => {
+		await repo.deactivateAccount();
+		await env.BLOBS!.delete(key);
+	});
+	expect(await collectMemberMedia(a)).toEqual({ deleted: 0, failed: 0 });
+	expect(await readMemberMediaUsage(a)).toMatchObject({
+		usedObjects: 2,
+		pendingDeletes: 1,
+	});
+	await expect(
+		Promise.resolve(repo.activateAccount()),
+	).resolves.toBeUndefined();
+	expect(await collectMemberMedia(a)).toEqual({ deleted: 1, failed: 0 });
+	expect((await readMemberPicture(a, cid, allow))?.bytes).toEqual(png);
+});
+
+it("prevents a lazy first commit during an empty pause", async () => {
+	const a = pauseMember(26);
+	using repo = await account(a).repo();
+	await repo.deactivateAccount();
+	await expect(Promise.resolve(repo.getStatus())).rejects.toThrow(
+		"MediaClosed",
+	);
+	await expect(
+		Promise.resolve(repo.activateAccount()),
+	).resolves.toBeUndefined();
+});
+
+it("replaces the old deactivation trigger before a ready pause", async () => {
+	const a = pauseMember(27);
+	await runInDurableObject(account(a), async (_, ctx) => {
+		const { SqliteRepoStorage } = await import("../src/repo/storage");
+		new SqliteRepoStorage(ctx.storage).initSchema();
+		ctx.storage.sql
+			.exec(`CREATE TRIGGER member_inactive AFTER UPDATE OF active ON repo_state
+			WHEN NEW.active=0 BEGIN UPDATE member_media SET phase='closed'; END;`);
+	});
+	using repo = await account(a).repo();
+	await repo.deactivateAccount();
+	await expect(
+		Promise.resolve(repo.activateAccount()),
+	).resolves.toBeUndefined();
 });

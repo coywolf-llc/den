@@ -38,7 +38,7 @@ function requireCurrent(error: UploadFailure | null) {
 
 // The deadline covers the entire operation. A timed-out PUT can still arrive.
 // Keep the charge until a verified retry or confirmed collection.
-async function bounded<T>(work: (signal: AbortSignal) => Promise<T>) {
+export async function bounded<T>(work: (signal: AbortSignal) => Promise<T>) {
 	const controller = new AbortController();
 	let timer: ReturnType<typeof setTimeout>;
 	const end = new Promise<never>((_, reject) => {

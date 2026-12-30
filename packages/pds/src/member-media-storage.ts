@@ -10,6 +10,19 @@ export type MediaFile = {
 
 type Bucket = Pick<R2Bucket, "put" | "get" | "delete">;
 type Placement = { namespace: string; owner: string };
+// Only recovery can repair a corrupt destination. The caller verifies the
+// source against the expected CID before replacing bytes at that exact key.
+const repairs = new WeakMap<
+	MemberMediaStorage,
+	(file: MediaFile, bytes: Uint8Array) => Promise<void>
+>();
+export function restoreBytes(
+	storage: MemberMediaStorage,
+	file: MediaFile,
+	bytes: Uint8Array,
+) {
+	return repairs.get(storage)!(file, bytes);
+}
 const placements = new WeakMap<MemberMediaStorage, Placement>();
 
 export interface MemberMediaStorage {
@@ -99,6 +112,12 @@ export function createMemberMediaStorage(
 			return bucket.delete(key(file));
 		},
 	};
+	repairs.set(storage, async (file, bytes) => {
+		const result = await bucket.put(key(file), bytes, {
+			httpMetadata: { contentType: file.mime },
+		});
+		if (result?.size !== file.size) throw new Error("UnconfirmedMediaWrite");
+	});
 	placements.set(storage, { namespace, owner });
 	return Object.freeze(storage);
 }

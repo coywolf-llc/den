@@ -1,4 +1,11 @@
-import type { MediaGrant, MemberMediaStore } from "../member-media-store";
+import type { MemberRecovery, MemberSnapshot } from "./member-import";
+import { RecoveryStore, retireWriter } from "../member-recovery-store";
+import type { MemberMedia } from "../member-media-storage";
+import {
+	mediaHead,
+	type MediaGrant,
+	type MemberMediaStore,
+} from "../member-media-store";
 import type { Publication, VerifyPictures } from "./member-write";
 import { RpcTarget } from "cloudflare:workers";
 import type { PutConditions, RepoEngine } from "./engine";
@@ -18,6 +25,10 @@ export class RepoFacet extends RpcTarget {
 		private storage: SqliteRepoStorage,
 		private closeSubscriptions?: () => void,
 		private memberLedger?: (proof: Uint8Array) => MemberMediaStore,
+		private recoveryLimits?: (
+			proof: Uint8Array,
+			expected: MemberSnapshot,
+		) => MemberMedia["limits"],
 	) {
 		super();
 	}
@@ -210,6 +221,24 @@ export class RepoFacet extends RpcTarget {
 		return this.engine.emitIdentityEvent(handle);
 	}
 
+	importMember(proof: Uint8Array, expected: MemberSnapshot, car: Uint8Array) {
+		if (!this.recoveryLimits) throw new Error("MediaClosed");
+		const limits = this.recoveryLimits(proof, expected);
+		return this.write(() => this.engine.importMember(expected, car, limits));
+	}
+
+	recovery(proof: Uint8Array, ticket: MemberRecovery) {
+		if (!this.recoveryLimits) throw new Error("MediaClosed");
+		this.recoveryLimits(proof, ticket);
+		return new RecoveryStore(this.storage.durable, ticket);
+	}
+
+	retireWriter(proof: Uint8Array, expected: MemberSnapshot) {
+		if (!this.recoveryLimits) throw new Error("MediaClosed");
+		this.recoveryLimits(proof, expected);
+		return this.write(async () => retireWriter(this.storage.durable, expected));
+	}
+
 	importRepo(carBytes: Uint8Array): Promise<{
 		did: string;
 		rev: string;
@@ -249,7 +278,25 @@ export class RepoFacet extends RpcTarget {
 	}
 
 	countImportedBlobs(): number {
-		return this.storage.countImportedBlobs();
+		if (!this.storage.managedMedia) return this.storage.countImportedBlobs();
+		// Native publication consumes the receipt and clears verification
+		// columns. Inactive imports count only evidence from the current run.
+		const sql = this.storage.durable.sql;
+		const live = mediaHead(sql);
+		const filter = live
+			? "b.visible=1"
+			: `b.verified=f.incarnation AND EXISTS (
+				SELECT 1 FROM member_recovery c JOIN member_media m USING(id)
+				JOIN repo_state r USING(id) WHERE c.generation=m.generation
+				AND c.head=r.root_cid AND c.rev=r.rev AND m.retired=0)`;
+		return sql
+			.exec<{ n: number }>(
+				`SELECT count(DISTINCT b.blobCid) AS n
+			FROM record_blob b JOIN member_file f ON b.blobCid=f.cid
+			WHERE f.state='ready' AND b.issue IS NULL AND b.declaredSize=f.size
+			AND b.declaredMime=f.mime AND ${filter}`,
+			)
+			.one().n;
 	}
 
 	async listReferencedBlobs(
@@ -260,6 +307,7 @@ export class RepoFacet extends RpcTarget {
 		cursor?: string;
 	}> {
 		await this.completeBlobIndex();
+		if (this.storage.managedMedia) throw new Error("PrivateRecoveryRequired");
 		return this.storage.listReferencedBlobs(limit, cursor);
 	}
 

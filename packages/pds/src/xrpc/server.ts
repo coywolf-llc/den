@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { isDid, isNsid } from "@atcute/lexicons/syntax";
 import { permissionsFor } from "@coywolf/den-oauth-provider";
 import { hash as bcryptHash } from "bcryptjs";
+import { hasMemberMedia } from "../account-routing";
 import type { AccountDurableObject } from "../account-do";
 import { getHandle } from "./identity";
 import { createServiceJwt, getSigningKeypair } from "../service-auth";
@@ -378,8 +379,8 @@ export async function checkAccountStatus(
 				accountDO.repo().countImportedBlobs(),
 			]);
 
-		// Account is considered "activated" if it's currently active OR has content
-		const activated = active || indexedRecords > 0;
+		// A private import can have every record while still missing pictures.
+		const activated = active || (!hasMemberMedia(c.env) && indexedRecords > 0);
 
 		return c.json({
 			activated,
@@ -394,6 +395,8 @@ export async function checkAccountStatus(
 			importedBlobs,
 		});
 	} catch (err) {
+		if (hasMemberMedia(c.env))
+			return c.json({ error: "MediaUnavailable" }, 503);
 		// If repo doesn't exist yet, return empty status
 		return c.json({
 			activated: false,
@@ -487,6 +490,13 @@ export async function activateAccount(
 		await accountDO.repo().activateAccount();
 		return c.json({ success: true });
 	} catch (err) {
+		if (
+			err instanceof Error &&
+			["MediaSealRequired", "RecoveryIncomplete", "WriterRetired"].includes(
+				err.message,
+			)
+		)
+			return c.json({ error: err.message }, 409);
 		return c.json(
 			{
 				error: "InternalServerError",
