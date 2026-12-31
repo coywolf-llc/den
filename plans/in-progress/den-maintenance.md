@@ -888,3 +888,19 @@ The same offline settings and commands as the [initial run](#offline-verificatio
 | `git diff --check`                                                                                                                                                       |    0 | No whitespace errors                                          |
 
 The workspace run logged 227 workerd exceptions and the focused run logged 158, including deliberately refused RPC and SQL operations. Both reported the existing RPC disposal warning once. Vitest reported no unhandled errors. These are local results with synthetic accounts. No browser, external network, hosted service, end-to-end run, real installation, deployment or release was used. Dwelling scripts and pins are unchanged.
+
+## JPEG pictures with declared restarts · 2026-12-31 UTC
+
+A browser check of the private Dwelling trial found that Den refused every JPEG from the canvas of WebKit 27.2 with `InvalidPicture`. Such a file declares a restart interval of one row of blocks (`FF DD`) and restarts its scan with `FF D0` to `FF D7`. The structural check accepted neither. Chromium and Firefox write no interval, so their files passed.
+
+`jpeg()` in `packages/pds/src/member-picture.ts` now accepts one interval above zero before the scan. The scan must then hold exactly `ceil(units / interval) - 1` restarts, numbered in order, each part with data. The number of units follows from the size and the largest sampling of the frame. A scan with one component counts single blocks. Without a declared interval the check is unchanged. Restarts add no metadata, so nothing else becomes possible in an accepted file.
+
+| Check                                                                                                            | Exit | Result                                                          |
+| ---------------------------------------------------------------------------------------------------------------- | ---: | --------------------------------------------------------------- |
+| `pnpm --dir packages/pds exec vitest run test/member-media.test.ts` on the earlier `member-picture.ts`           |    1 | The new test failed on the file from WebKit                     |
+| The same command with the correction                                                                             |    0 | 55 passed                                                       |
+| 18 files from the canvas of WebKit 27.2, 1 to 4,096 pixels wide, in color and in gray, after removal of metadata |    0 | All accepted                                                    |
+| `pnpm build`, `pnpm check`, `pnpm test`, `pnpm knip` with `CI=true` and offline packages                         |    0 | 1,324 passed, including 724 PDS and 172 PDS CLI tests           |
+| `pnpm --dir packages/pds exec tsc --noEmit --pretty false`                                                       |    2 | The eight existing source diagnostics, none in the changed file |
+
+The test keeps one of the WebKit files and refuses 14 changed forms of it or of the existing sample. These are local results with invented pictures. No physical iPhone, real R2 bucket or hosted Worker was used. No deployment, package publication or release. The Den revision that Dwelling uses is unchanged.

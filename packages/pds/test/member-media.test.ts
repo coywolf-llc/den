@@ -1,6 +1,7 @@
 import {
 	png,
 	jpg,
+	restarted,
 	large,
 	second,
 	observe,
@@ -28,6 +29,7 @@ import {
 	snapshotMember,
 } from "../src/account-routing";
 import { createAccessToken } from "../src/session";
+import { pictureType } from "../src/member-picture";
 import { createServiceJwt, getSigningKeypair } from "../src/service-auth";
 import { pictureCid, type MediaQuota } from "../src/member-media-storage";
 
@@ -392,6 +394,60 @@ it("rejects malformed frames, metadata, excessive dimensions and ambiguous conta
 			error: "InvalidPicture",
 		});
 	}
+});
+
+it("accepts the restarts of a scan only as declared, in order and complete", () => {
+	const type = (bytes: Uint8Array) => pictureType(bytes, 1600);
+	const at = (marker: number) =>
+		restarted.findIndex((n, i) => n === 255 && restarted[i + 1] === marker);
+	const change = (index: number, ...values: number[]) => {
+		const bytes = restarted.slice();
+		bytes.set(values, index);
+		return bytes;
+	};
+	const cut = (from: number, to: number, ...values: number[]) =>
+		new Uint8Array([
+			...restarted.slice(0, from),
+			...values,
+			...restarted.slice(to),
+		]);
+	const declared = at(0xdd),
+		first = at(0xd0),
+		second = at(0xd1),
+		end = restarted.length - 2;
+	expect(type(restarted)).toBe("image/jpeg");
+	const bad = {
+		"no declared interval": cut(declared, declared + 6),
+		"an interval of zero": change(declared + 4, 0, 0),
+		"an interval that needs one more restart": change(declared + 4, 0, 2),
+		"an interval that needs one restart less": change(declared + 4, 0, 5),
+		"a second interval": cut(declared, declared, 255, 0xdd, 0, 4, 0, 3),
+		"an interval of the wrong length": cut(
+			declared,
+			declared + 6,
+			...[255, 0xdd, 0, 5, 0, 3, 0],
+		),
+		"the wrong order": change(second + 1, 0xd0),
+		"a missing restart": cut(second, second + 2),
+		"a restart after the last one": cut(end, end, 255, 0xd2, 1),
+		"an empty part in the middle": cut(first + 2, second),
+		"an empty part at the end": cut(second + 2, end),
+		"another marker in the scan": change(first + 1, 0xe1),
+		"data after the picture": new Uint8Array([...restarted, ...png]),
+	};
+	for (const [name, bytes] of Object.entries(bad))
+		expect(type(bytes), name).toBeNull();
+	// A restart without a declared interval stays refused in a single block.
+	const single = jpg.length - 2;
+	expect(
+		type(
+			new Uint8Array([
+				...jpg.slice(0, single),
+				...[255, 0xd0, 1],
+				...jpg.slice(single),
+			]),
+		),
+	).toBeNull();
 });
 
 it("stops an oversized stream before buffering the tail", async () => {
