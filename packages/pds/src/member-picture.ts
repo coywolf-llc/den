@@ -90,11 +90,15 @@ function png(bytes: Uint8Array, view: DataView, maxPixels: number) {
 
 // Baseline Huffman JPEG with one frame and one interleaved scan. Permit
 // JFIF without thumbnails, reject EXIF, comments and trailing containers.
+// Safari's canvas restarts the scan after each row of blocks. Permit that
+// with the declared interval, in order, and with no restart left over.
 function jpeg(bytes: Uint8Array, view: DataView, maxPixels: number) {
 	let components = 0,
 		quant = 0,
 		dc = 0,
-		ac = 0;
+		ac = 0,
+		units = 0,
+		interval = 0;
 	const channels = new Map<number, number>();
 	for (let p = 2; p + 4 <= bytes.length; ) {
 		if (bytes[p] !== 255) return false;
@@ -132,7 +136,9 @@ function jpeg(bytes: Uint8Array, view: DataView, maxPixels: number) {
 			}
 		} else if (marker === 0xc0) {
 			if (components || size < 11 || bytes[i] !== 8) return false;
-			const pixels = view.getUint16(i + 1) * view.getUint16(i + 3);
+			const height = view.getUint16(i + 1),
+				width = view.getUint16(i + 3);
+			const pixels = height * width;
 			components = bytes[i + 5]!;
 			if (
 				!pixels ||
@@ -141,6 +147,8 @@ function jpeg(bytes: Uint8Array, view: DataView, maxPixels: number) {
 				size !== 8 + 3 * components
 			)
 				return false;
+			let across = 1,
+				down = 1;
 			for (i += 6; i < end; i += 3) {
 				if (
 					channels.has(bytes[i]!) ||
@@ -149,7 +157,16 @@ function jpeg(bytes: Uint8Array, view: DataView, maxPixels: number) {
 				)
 					return false;
 				channels.set(bytes[i]!, bytes[i + 2]!);
+				across = Math.max(across, bytes[i + 1]! >> 4);
+				down = Math.max(down, bytes[i + 1]! & 15);
 			}
+			// A scan with one component is not interleaved. Its unit is a block.
+			if (components === 1) across = down = 1;
+			units = Math.ceil(width / (8 * across)) * Math.ceil(height / (8 * down));
+		} else if (marker === 0xdd) {
+			if (interval || size !== 4) return false;
+			interval = view.getUint16(i);
+			if (!interval) return false;
 		} else if (marker === 0xda) {
 			if (
 				!components ||
@@ -171,10 +188,18 @@ function jpeg(bytes: Uint8Array, view: DataView, maxPixels: number) {
 					return false;
 				channels.delete(channel);
 			}
-			for (i = end; i < bytes.length; i++) {
+			const restarts = interval ? Math.ceil(units / interval) - 1 : 0;
+			for (let seen = 0, start = (i = end); i < bytes.length; i++) {
 				if (bytes[i] !== 255) continue;
 				if (bytes[++i] === 0) continue;
-				return bytes[i] === 0xd9 && i === bytes.length - 1 && i > end + 1;
+				// Each part of the scan holds data.
+				if (i <= start + 1) return false;
+				if (seen < restarts && bytes[i] === 0xd0 + (seen & 7)) {
+					seen++;
+					start = i + 1;
+					continue;
+				}
+				return bytes[i] === 0xd9 && i === bytes.length - 1 && seen === restarts;
 			}
 			return false;
 		} else return false;
