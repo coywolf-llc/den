@@ -29,6 +29,7 @@ export class RepoFacet extends RpcTarget {
 			proof: Uint8Array,
 			expected: MemberSnapshot,
 		) => MemberMedia["limits"],
+		private scheduleMedia?: () => Promise<void>,
 	) {
 		super();
 	}
@@ -59,9 +60,12 @@ export class RepoFacet extends RpcTarget {
 	) {
 		if (!this.memberLedger) throw new Error("MediaClosed");
 		const ledger = this.memberLedger(proof);
-		return this.write(() =>
-			this.engine.publish(ledger, grant, request, verify),
-		);
+		return this.write(async () => {
+			const result = await this.engine.publish(ledger, grant, request, verify);
+			// The commit may have consumed the stage with the earliest expiry.
+			if (this.scheduleMedia) await this.scheduleMedia();
+			return result;
+		});
 	}
 
 	describeRepo(): Promise<{
@@ -200,7 +204,11 @@ export class RepoFacet extends RpcTarget {
 	}
 
 	activateAccount(): Promise<void> {
-		return this.write(() => this.engine.activateAccount());
+		return this.write(async () => {
+			await this.engine.activateAccount();
+			// An alarm during a pause left the account on daily cleanup.
+			if (this.scheduleMedia) await this.scheduleMedia();
+		});
 	}
 
 	deactivateAccount(): Promise<void> {

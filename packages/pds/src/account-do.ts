@@ -8,7 +8,12 @@ import {
 	snapshotMember,
 	type MemberEnv,
 } from "./account-routing";
-import { initializeMedia, MemberMediaStore } from "./member-media-store";
+import {
+	initializeMedia,
+	MemberMediaStore,
+	nextMediaAlarm,
+} from "./member-media-store";
+import { bounded, collectMediaBatch } from "./member-media";
 import { resolveMedia } from "./member-media-storage";
 import type { Repo } from "@atproto/repo";
 import { SqliteRepoStorage } from "./repo/storage";
@@ -22,6 +27,8 @@ import { checkOwner } from "./repo/member-import";
 import { RepoFacet } from "./repo/facet";
 import { getRepoCar } from "./repo/sync";
 import type { PDSEnv } from "./types";
+
+const cleanupInterval = 86_400_000;
 
 /**
  * Account Durable Object - manages a single user's AT Protocol repository.
@@ -46,6 +53,8 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 	private repoFacet: RepoFacet | null = null;
 	private storageInitialized = false;
 	#memberProof: Uint8Array | undefined;
+	#cleanupAt = 0;
+	#scheduleMedia?: () => Promise<void>;
 
 	constructor(ctx: DurableObjectState, env: PDSEnv) {
 		if ("MEMBER" in env) env = snapshotMember(env as MemberEnv);
@@ -94,6 +103,21 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 					this.env.INITIAL_ACTIVE === "1";
 
 				const media = hasMemberMedia(this.env) ? this.env.MEDIA : undefined;
+				const storage = this.ctx.storage;
+				if (media?.limits.maxDraftSeconds !== undefined) {
+					this.#scheduleMedia = async () => {
+						const current = await storage.getAlarm();
+						const next = nextMediaAlarm(storage.sql, this.#cleanupAt);
+						// Renewals and publication can move the first deadline later.
+						// Never postpone a batch that's already about to run.
+						if (
+							current === next ||
+							(current !== null && current < next && next <= Date.now() + 1000)
+						)
+							return;
+						await storage.setAlarm(next);
+					};
+				}
 				this.storage = new SqliteRepoStorage(this.ctx.storage, !!media);
 				this.storage.initSchema(initialActive);
 				if (media)
@@ -142,17 +166,16 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 								return media.limits;
 							}
 						: undefined,
+					this.#scheduleMedia,
 				);
 				this.storageInitialized = true;
 
 				// Run cleanup on initialization
 				this.runCleanup();
 
-				// Schedule periodic cleanup (run every 24 hours)
-				const currentAlarm = await this.ctx.storage.getAlarm();
-				if (currentAlarm === null) {
-					await this.ctx.storage.setAlarm(Date.now() + 86400000); // 24 hours
-				}
+				if (this.#scheduleMedia) await this.#scheduleMedia();
+				else if ((await storage.getAlarm()) === null)
+					await storage.setAlarm(this.#cleanupAt);
 			});
 		}
 	}
@@ -167,6 +190,7 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 		if (this.oauthStorage) {
 			this.oauthStorage.cleanup();
 		}
+		this.#cleanupAt = Date.now() + cleanupInterval;
 	}
 
 	/**
@@ -179,8 +203,27 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 		// Run cleanup
 		this.runCleanup();
 
-		// Schedule next cleanup in 24 hours
-		await this.ctx.storage.setAlarm(Date.now() + 86400000);
+		const storage = this.ctx.storage;
+		const media = hasMemberMedia(this.env) ? this.env.MEDIA : undefined;
+		if (media?.limits.maxDraftSeconds === undefined) {
+			await storage.setAlarm(this.#cleanupAt);
+			return;
+		}
+
+		const store = new MemberMediaStore(storage, this.env.DID, media);
+		let failed = true;
+		try {
+			const result = await bounded((signal) =>
+				collectMediaBatch(store, media.storage, signal),
+			);
+			failed = result.failed > 0;
+		} finally {
+			// One batch per alarm. Re-read after bucket I/O, including stages
+			// created during the wait. Back off on unconfirmed deletes.
+			await storage.setAlarm(
+				nextMediaAlarm(storage.sql, this.#cleanupAt, failed),
+			);
+		}
 	}
 
 	/**
@@ -211,7 +254,12 @@ export class AccountDurableObject extends DurableObject<PDSEnv> {
 		if (!hasMemberMedia(this.env) || !this.confirmMember(proof))
 			throw new Error("Unconfirmed media placement");
 		await this.ensureStorageInitialized();
-		return new MemberMediaStore(this.ctx.storage, this.env.DID, this.env.MEDIA);
+		return new MemberMediaStore(
+			this.ctx.storage,
+			this.env.DID,
+			this.env.MEDIA,
+			this.#scheduleMedia,
+		);
 	}
 
 	/**

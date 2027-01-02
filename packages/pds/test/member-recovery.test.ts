@@ -745,6 +745,38 @@ it.each([
 	},
 );
 
+it("records signed references for both an existing draft and a restored file", async () => {
+	const a = mediaMember(rows[0]!, env.BLOBS!, 33);
+	const flow = await approval(a, identity(), "atproto blob:image/*");
+	await flow.register();
+	const tokens = await flow.exchange();
+	const cid = await pictureCid(png);
+	const upload = await flow.resource(
+		tokens,
+		"/xrpc/com.atproto.repo.uploadBlob",
+		{ ...a, MEDIA_APPROVAL: { cid, intent: "draft" } },
+		undefined,
+		undefined,
+		{ data: png, type: "image/png" },
+	);
+	expect(upload.status).toBe(200);
+	expect((await state(a)).files[0]!.everReferenced).toBe(0);
+	const { ticket, manifest } = await start(a, [
+		post(await image()),
+		post(await image(second)),
+	]);
+	for (const bytes of [png, second])
+		await restoreMemberPicture(a, ticket, await pictureCid(bytes), bytes);
+	await verifyMemberRecovery(a, ticket, manifest);
+	using repo = await account(a).repo();
+	await repo.activateAccount();
+	expect((await state(a)).files).toMatchObject([
+		{ everReferenced: 1, due: null },
+		{ everReferenced: 1, due: null },
+	]);
+	expect((await readMemberMediaUsage(a)).activeStages).toBe(1);
+});
+
 it("keeps the old life charged until seal and applies the full collection grace", async () => {
 	const { storage, remove } = observe(),
 		a = member(27, storage);

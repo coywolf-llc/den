@@ -129,6 +129,9 @@ const ceilings = {
 	collectionLimit: 20,
 };
 
+export const stageLifetime = 86_400_000;
+export const grace = 2 * stageLifetime;
+
 type Allowance = number | "unlimited";
 export type MediaQuota = { maxBytes: Allowance; maxObjects: Allowance };
 
@@ -138,11 +141,20 @@ export interface MemberMedia {
 	storage: MemberMediaStorage;
 	clientId: string;
 	policy: 1;
-	limits: Record<keyof typeof ceilings, number> & MediaQuota;
+	limits: Record<keyof typeof ceilings, number> &
+		MediaQuota & {
+			/** Total lifetime from staging a never-referenced upload, in seconds. */
+			maxDraftSeconds?: number;
+		};
 }
 
-function checkedLimit(value: number, ceiling: number) {
-	if (!Number.isSafeInteger(value) || value < 1 || value > ceiling)
+function checkedLimit(value: unknown, ceiling: number, minimum = 1) {
+	if (
+		typeof value !== "number" ||
+		!Number.isSafeInteger(value) ||
+		value < minimum ||
+		value > ceiling
+	)
 		throw new Error("Invalid member media limit");
 	return value;
 }
@@ -172,10 +184,19 @@ export function resolveMedia(media: MemberMedia, id: DurableObjectId) {
 		media.clientId.length > 2048
 	)
 		throw new Error("Invalid member media configuration");
-	const limits = { ...ceilings };
+	const limits: MemberMedia["limits"] = {
+		...ceilings,
+		...mediaQuota(media.limits),
+	};
 	for (const name of Object.keys(ceilings) as Array<keyof typeof ceilings>) {
 		limits[name] = checkedLimit(media.limits[name], ceilings[name]);
 	}
+	if ("maxDraftSeconds" in media.limits)
+		limits.maxDraftSeconds = checkedLimit(
+			media.limits.maxDraftSeconds,
+			(stageLifetime + grace) / 1000,
+			3600,
+		);
 	const { origin } = media;
 	if (
 		origin !== undefined &&
@@ -188,7 +209,7 @@ export function resolveMedia(media: MemberMedia, id: DurableObjectId) {
 		placement,
 		policy: media.policy,
 		clientId: media.clientId,
-		limits: { ...limits, ...mediaQuota(media.limits) },
+		limits,
 		origin,
 	};
 }

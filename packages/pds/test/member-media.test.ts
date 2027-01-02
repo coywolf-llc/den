@@ -7,7 +7,11 @@ import {
 	observe,
 	countedMember,
 } from "./member-pictures";
-import { createExecutionContext, evictDurableObject } from "cloudflare:test";
+import {
+	createExecutionContext,
+	evictDurableObject,
+	runDurableObjectAlarm,
+} from "cloudflare:test";
 import { afterEach, expect, it, vi } from "vitest";
 import { account, approval, identity, retire } from "./member-approval";
 import { env, runInDurableObject, worker } from "./helpers";
@@ -29,6 +33,7 @@ import {
 	snapshotMember,
 } from "../src/account-routing";
 import { createAccessToken } from "../src/session";
+import { nextMediaAlarm } from "../src/member-media-store";
 import { pictureType } from "../src/member-picture";
 import { createServiceJwt, getSigningKeypair } from "../src/service-auth";
 import { pictureCid, type MediaQuota } from "../src/member-media-storage";
@@ -39,6 +44,7 @@ const row = (i: number, storage = bucket): MemberEnv & { MEDIA: MemberMedia } =>
 	mediaMember(rows[i % 6]!, storage, Math.floor(i / 6));
 const path = "/xrpc/com.atproto.repo.uploadBlob";
 const day = 86_400_000;
+const hour = 3_600_000;
 const scoped = "atproto blob:image/*";
 
 afterEach(() => {
@@ -262,6 +268,44 @@ it("requires every limit and accepts unlimited only for bytes and objects", asyn
 			).toThrow("Invalid member media limit");
 		}
 	}
+});
+
+it("rejects invalid draft seconds and binds the optional lifetime in the proof", async () => {
+	const a = row(186);
+	const withSeconds = (value: unknown) => ({
+		...a,
+		MEDIA: {
+			...a.MEDIA,
+			limits: { ...a.MEDIA.limits, maxDraftSeconds: value as number },
+		},
+	});
+	for (const value of [
+		undefined,
+		null,
+		true,
+		"3600",
+		"unlimited",
+		0,
+		-1,
+		3599,
+		3600.5,
+		NaN,
+		Infinity,
+		259_201,
+	]) {
+		expect(() => snapshotMember(withSeconds(value)), String(value)).toThrow(
+			"Invalid member media limit",
+		);
+	}
+	for (const value of [3600, 86_400, 259_200])
+		expect(
+			snapshotMember(withSeconds(value)).MEDIA!.limits.maxDraftSeconds,
+		).toBe(value);
+	expect((await call(a)).status).toBe(200);
+	expect((await call(withSeconds(3601))).status).toBe(503);
+	const missing: typeof a = withSeconds(3600);
+	delete missing.MEDIA.limits.maxDraftSeconds;
+	expect((await call(missing)).status).toBe(503);
 });
 
 it("pins the owner and namespace on restart", async () => {
@@ -961,6 +1005,268 @@ function clock() {
 	const start = Date.now();
 	return (days: number) => vi.setSystemTime(start + days * day);
 }
+
+function alarmTime(member: MemberEnv) {
+	return runInDurableObject(account(member), async (_, ctx) =>
+		ctx.storage.getAlarm(),
+	);
+}
+
+function deadlines(member: MemberEnv) {
+	return runInDurableObject(account(member), async (_, ctx) =>
+		ctx.storage.sql
+			.exec(
+				"SELECT everReferenced,due,expires FROM member_file LEFT JOIN member_stage USING(cid) ORDER BY expires",
+			)
+			.toArray(),
+	);
+}
+
+it("collects an unpublished picture at the draft deadline and never earlier", async () => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	const start = Date.now();
+	const { storage, remove } = observe();
+	const a = row(186, storage);
+	expect((await (await client(a)).upload()).status).toBe(200);
+	vi.setSystemTime(start + hour - 1);
+	expect(await collectMemberMedia(a)).toEqual({ deleted: 0, failed: 0 });
+	expect(remove).not.toHaveBeenCalled();
+	vi.setSystemTime(start + hour);
+	expect(await collectMemberMedia(a)).toEqual({ deleted: 1, failed: 0 });
+	expect(remove).toHaveBeenCalledTimes(1);
+});
+
+it("renews the full draft lifetime and uses the later of two stages", async () => {
+	clock();
+	const start = Date.now();
+	const a = row(187);
+	const { upload } = await client(a);
+	expect((await upload()).status).toBe(200);
+	vi.setSystemTime(start + 1000);
+	expect((await upload()).status).toBe(200);
+	vi.setSystemTime(start + 2000);
+	expect((await upload(png, "other")).status).toBe(200);
+	const last = start + hour + 2000;
+	expect(await alarmTime(a)).toBe(last - 1000);
+	expect(await deadlines(a)).toEqual([
+		{ everReferenced: 0, expires: last - 1000, due: last },
+		{ everReferenced: 0, expires: last, due: last },
+	]);
+	vi.setSystemTime(last - 1000);
+	expect(await runDurableObjectAlarm(account(a))).toBe(true);
+	expect((await readMemberMediaUsage(a)).activeStages).toBe(1);
+	expect(await alarmTime(a)).toBe(last);
+	vi.setSystemTime(last);
+	expect((await collectMemberMedia(a)).deleted).toBe(1);
+});
+
+it("migrates unknown file history without shortening a renewed stage", async () => {
+	clock();
+	const start = Date.now();
+	const a = row(188);
+	const { upload } = await client(a);
+	expect((await upload()).status).toBe(200);
+	// Recreate the populated pre-upgrade schema and its original deadlines.
+	await runInDurableObject(account(a), async (_, ctx) => {
+		ctx.storage.sql.exec(`DROP TRIGGER member_first_reference;
+			ALTER TABLE member_file DROP COLUMN everReferenced;`);
+		ctx.storage.sql.exec("UPDATE member_file SET due=?", start + 3 * day);
+		ctx.storage.sql.exec("UPDATE member_stage SET expires=?", start + day);
+	});
+	await evictDurableObject(account(a));
+	expect((await readMemberMediaUsage(a)).usedObjects).toBe(1);
+	expect(await deadlines(a)).toEqual([
+		{ everReferenced: null, due: start + 3 * day, expires: start + day },
+	]);
+	vi.setSystemTime(start + 1000);
+	expect((await upload()).status).toBe(200);
+	expect(await deadlines(a)).toEqual([
+		{
+			everReferenced: null,
+			due: start + 1000 + 3 * day,
+			expires: start + 1000 + day,
+		},
+	]);
+	vi.setSystemTime(start + 3 * day);
+	expect((await collectMemberMedia(a)).deleted).toBe(0);
+	vi.setSystemTime(start + 3 * day + 1000);
+	expect((await collectMemberMedia(a)).deleted).toBe(1);
+});
+
+it("wakes at the first draft deadline and returns to daily cleanup when empty", async () => {
+	clock();
+	const a = row(189);
+	const { upload } = await client(a);
+	expect(await alarmTime(a)).toBe(Date.now() + day);
+	vi.setSystemTime(Date.now() + 5000);
+	expect((await upload()).status).toBe(200);
+	const end = Date.now() + hour;
+	expect(await alarmTime(a)).toBe(end);
+	vi.setSystemTime(end);
+	expect(await runDurableObjectAlarm(account(a))).toBe(true);
+	expect((await state(a)).files).toHaveLength(0);
+	expect(await alarmTime(a)).toBe(end + day);
+});
+
+it("finds the next deadline without reading every published picture", async () => {
+	clock();
+	const a = row(201);
+	expect((await (await client(a)).upload()).status).toBe(200);
+	const end = Date.now() + hour;
+	const { next, read } = await runInDurableObject(
+		account(a),
+		async (_, ctx) => {
+			const sql = ctx.storage.sql;
+			sql.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<400)
+				INSERT INTO member_file(cid,incarnation,size,mime,state,everReferenced)
+				SELECT 'published-'||i,'published-'||i,1,'image/png','ready',1 FROM n`);
+			const cursors: Array<{ rowsRead: number }> = [];
+			const counted = {
+				exec(query: string, ...values: number[]) {
+					const cursor = sql.exec(query, ...values);
+					cursors.push(cursor);
+					return cursor;
+				},
+			} as unknown as SqlStorage;
+			const next = nextMediaAlarm(counted, Date.now() + day);
+			return {
+				next,
+				read: cursors.reduce((sum, { rowsRead }) => sum + rowsRead, 0),
+			};
+		},
+	);
+	expect(next).toBe(end);
+	expect(read).toBeGreaterThan(0);
+	expect(read).toBeLessThan(40);
+});
+
+it("drains a stopped account one batch per alarm and releases all charges", async () => {
+	const at = clock();
+	const a = row(190);
+	const { upload } = await client(a);
+	for (const [i, bytes] of [png, second, jpg].entries())
+		expect((await upload(bytes, "draft-" + i)).status).toBe(200);
+	await evictDurableObject(account(a));
+	at(5);
+	for (const left of [2, 1, 0]) {
+		expect(await runDurableObjectAlarm(account(a))).toBe(true);
+		const current = await state(a);
+		expect(current.stages).toHaveLength(left);
+		expect(current.files).toHaveLength(left);
+		expect(current.usedObjects).toBe(left);
+		const next = await alarmTime(a);
+		expect(next).toBeGreaterThan(Date.now());
+		if (left) expect(next).toBeLessThanOrEqual(Date.now() + 1000);
+		else expect(next).toBe(Date.now() + day);
+		vi.setSystemTime(next!);
+	}
+	expect(await readMemberMediaUsage(a)).toEqual({
+		usedBytes: 0,
+		usedObjects: 0,
+		activeStages: 0,
+		pendingDeletes: 0,
+	});
+});
+
+it("waits while paused and wakes for overdue work on resume", async () => {
+	const at = clock();
+	const a = row(199);
+	expect((await (await client(a)).upload()).status).toBe(200);
+	using repo = await account(a).repo();
+	await repo.deactivateAccount();
+	at(4);
+	expect(await runDurableObjectAlarm(account(a))).toBe(true);
+	expect((await state(a)).files).toHaveLength(1);
+	expect(await alarmTime(a)).toBe(Date.now() + day);
+	await repo.activateAccount();
+	expect(await alarmTime(a)).toBe(Date.now() + 1000);
+	vi.setSystemTime(Date.now() + 1000);
+	expect(await runDurableObjectAlarm(account(a))).toBe(true);
+	expect((await state(a)).files).toHaveLength(0);
+});
+
+it("alarms for a failed upload and waits for the write lease before deleting", async () => {
+	clock();
+	const { storage, put } = observe();
+	const a = row(200, storage);
+	put.mockRejectedValueOnce(new Error("lost write"));
+	expect((await (await client(a)).upload()).status).toBe(503);
+	const end = Date.now() + hour;
+	expect(await alarmTime(a)).toBe(end);
+	vi.setSystemTime(end - 1000);
+	const { upload } = await client(a);
+	let wake;
+	put.mockImplementationOnce(async () => {
+		vi.setSystemTime(end);
+		await runDurableObjectAlarm(account(a));
+		wake = await alarmTime(a);
+		throw new Error("interrupted retry");
+	});
+	expect((await upload()).status).toBe(503);
+	expect((await state(a)).files).toHaveLength(1);
+	expect(wake).toBe(end + 14_000);
+	vi.setSystemTime(end + 14_000);
+	expect(await runDurableObjectAlarm(account(a))).toBe(true);
+	expect((await state(a)).files).toHaveLength(0);
+});
+
+it("finishes a claimed draft after eviction before physical deletion", async () => {
+	clock();
+	const { storage, put } = observe();
+	const a = row(191, storage);
+	expect((await (await client(a)).upload()).status).toBe(200);
+	const key = put.mock.calls[0]![0];
+	vi.setSystemTime(Date.now() + hour);
+	{
+		using ledger = await mediaStore(await bindMember(a));
+		const [file] = await ledger.inventory();
+		expect(await ledger.claim(file!)).toBe(true);
+	}
+	await evictDurableObject(account(a));
+	expect(await bucket.head(key)).not.toBeNull();
+	expect(await readMemberMediaUsage(a)).toEqual({
+		usedBytes: png.length,
+		usedObjects: 1,
+		activeStages: 0,
+		pendingDeletes: 1,
+	});
+	expect(await runDurableObjectAlarm(account(a))).toBe(true);
+	expect(await bucket.head(key)).toBeNull();
+	expect(await readMemberMediaUsage(a)).toEqual({
+		usedBytes: 0,
+		usedObjects: 0,
+		activeStages: 0,
+		pendingDeletes: 0,
+	});
+});
+
+it("keeps the daily alarm and original stage plus grace without draft seconds", async () => {
+	const at = clock();
+	const start = Date.now();
+	const a = row(106);
+	expect((await (await client(a)).upload()).status).toBe(200);
+	expect(await deadlines(a)).toEqual([
+		{ everReferenced: 0, expires: start + day, due: start + 3 * day },
+	]);
+	expect(await alarmTime(a)).toBe(start + day);
+	at(3);
+	expect(await runDurableObjectAlarm(account(a))).toBe(true);
+	expect(await alarmTime(a)).toBe(start + 4 * day);
+	expect((await state(a)).stages).toHaveLength(1);
+	expect((await collectMemberMedia(a)).deleted).toBe(1);
+});
+
+it("ends the stage with the file even at the three-day ceiling", async () => {
+	const at = clock();
+	const end = Date.now() + 3 * day;
+	const a = row(204);
+	expect((await (await client(a)).upload()).status).toBe(200);
+	expect(await deadlines(a)).toEqual([
+		{ everReferenced: 0, expires: end, due: end },
+	]);
+	at(3);
+	expect((await collectMemberMedia(a)).deleted).toBe(1);
+});
 
 it("expires one stage and collects at most one settled file after grace", async () => {
 	const at = clock();

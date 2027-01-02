@@ -20,7 +20,7 @@ export class MemberTest extends AccountDurableObject {
 		const isolated = rows.map(evidenceMember);
 		const reviewed = rows.map(reviewMember);
 		const pictures = [];
-		for (let i = 0; i < 31; i++) {
+		for (let i = 0; i < 35; i++) {
 			const source = rows.find((row) =>
 				ctx.id.equals(memberObjectId(row, "media-" + i + "-" + row.MEMBER.id)),
 			);
@@ -136,6 +136,9 @@ export function mediaMember(
 				maxObjects: group >= 7 ? 24 : group === 1 ? 1 : 4,
 				maxStages: 4,
 				collectionLimit: 1,
+				...(group >= 31
+					? { maxDraftSeconds: group === 34 ? 259_200 : 3600 }
+					: {}),
 			},
 		},
 	};
