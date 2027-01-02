@@ -891,6 +891,8 @@ The workspace run logged 227 workerd exceptions and the focused run logged 158, 
 
 ## JPEG pictures with declared restarts · 2026-12-31 UTC
 
+[PR 29](https://github.com/coywolf-llc/den/pull/29) merged support for JPEG pictures with declared restarts at `6dd2ef2c92dbd2ed2631e81e39f6eee5761f1cc9` on 2026-12-31 19:39:58 UTC. GitHub Actions [test](https://github.com/coywolf-llc/den/actions/runs/53026303187/job/164191547229) and [e2e](https://github.com/coywolf-llc/den/actions/runs/53026303196/job/164191547113) both passed on tested head `5b90cdf647fedbf8a0d4686532408f14a20c8230`. The owner supplied the check record. Local Git confirmed the tested head is the second parent and both trees are `496f8095067595ebffd9a6e330ba4d6626c72a1c`.
+
 A browser check of the private Dwelling trial found that Den refused every JPEG from the canvas of WebKit 27.2 with `InvalidPicture`. Such a file declares a restart interval of one row of blocks (`FF DD`) and restarts its scan with `FF D0` to `FF D7`. The structural check accepted neither. Chromium and Firefox write no interval, so their files passed.
 
 `jpeg()` in `packages/pds/src/member-picture.ts` now accepts one interval above zero before the scan. The scan must then hold exactly `ceil(units / interval) - 1` restarts, numbered in order, each part with data. The number of units follows from the size and the largest sampling of the frame. A scan with one component counts single blocks. Without a declared interval the check is unchanged. Restarts add no metadata, so nothing else becomes possible in an accepted file.
@@ -904,3 +906,82 @@ A browser check of the private Dwelling trial found that Den refused every JPEG 
 | `pnpm --dir packages/pds exec tsc --noEmit --pretty false`                                                       |    2 | The eight existing source diagnostics, none in the changed file |
 
 The test keeps one of the WebKit files and refuses 14 changed forms of it or of the existing sample. These are local results with invented pictures. No physical iPhone, real R2 bucket or hosted Worker was used. No deployment, package publication or release. The Den revision that Dwelling uses is unchanged.
+
+## Lifetime of unpublished managed pictures · 2027-01-02 UTC
+
+The [host instructions](../../.changeset/den-member-draft-life.md) apply to managed members only. To give an unused upload about a day, set `MEDIA.limits.maxDraftSeconds` to `86_400` in both independently resolved configurations. Dwelling can retire its trial timers when it adopts this version. Hosts never need access to Den's tables.
+
+### Retention decisions
+
+- The [configuration validator](../../packages/pds/src/member-media-storage.ts) accepts whole seconds from 3,600 through the current stage plus grace (259,200). Omit the property for the existing behavior. Invalid values, including `"unlimited"`, fail configuration. The setting belongs in [the proof](../../packages/pds/src/account-routing.ts) because it can authorize deletion of an existing file. Only the two intake allowances can differ between a request and a running account. Restart the object with the matching setting after changes. Existing deadlines are stored, so changing the setting alone does not rewrite them.
+- [The ledger](../../packages/pds/src/member-media-store.ts) adds `member_file.everReferenced` in its startup transaction. Old rows have SQL NULL and keep the longer lifetime, including on retry. Only a new upload reservation writes zero. A reference insertion sets one for the matching incarnation inside the signed publication or import transaction. The update rolls back with a failed commit. A [restored file](../../packages/pds/src/member-recovery-store.ts) arrives after its signed reference and starts at one. Removing a record never clears the fact. Once deletion is confirmed a new upload of the same CID has its own incarnation and history.
+- On reservation and successful settlement the draft stage gets the full configured time. The file is due at the latest stage expiry. The existing publication checks require a live stage at both verification and commit. At the exclusive deadline publication fails, even if collection has yet to prune the row. After first publication the ordinary rule applies, including to subsequent stages. Withdrawal allows collection 48 hours after the later of the last reference removal and last stage expiry.
+- The [account alarm](../../packages/pds/src/account-do.ts) previously cleaned up passkey and OAuth state only. Without the setting that remains its only job. With it, the account uses the [same ten-second collection turn](../../packages/pds/src/member-media.ts) as the host, with its local ledger and configured bucket. One turn prunes up to `collectionLimit` stages and considers up to that many files. Only confirmation of the exact claimed delete releases the charge.
+- Reservation schedules a wake even if the PUT never settles. Startup and [reactivation](../../packages/pds/src/repo/facet.ts) check the saved deadlines. After bucket I/O the alarm reads the ledger again. It respects write leases, suspended accounts, protected files and remaining references. A backlog gets another turn after one second. A failed delete waits a minute before retry. With no work it returns to the usual daily cleanup. Expiration blocks publication on time even if a stopped account or a failed delete delays removal.
+
+### Regression evidence
+
+The first focused run on the original implementation exited 1 at the one-hour boundary in [the media test](../../packages/pds/test/member-media.test.ts), after the assertion one millisecond earlier passed. The saved assertion was
+
+```text
+AssertionError: expected { deleted: +0, failed: +0 } to deeply equal { deleted: 1, failed: +0 }
+```
+
+A second red test caught a pause across the alarm. Activation left expired work waiting 24 hours. It now checks the ledger on resume and requests the next batch in one second.
+
+Two further assertions caught obsolete alarms after renewing a draft and publishing it. Scheduling now rechecks the earliest remaining work while keeping the daily cleanup deadline.
+
+The review then measured the search for the next deadline, which runs after each upload and each publication. SQLite began with every ready picture of the account. With 400 published pictures and one draft it read 814 rows. It now begins with the stages, and the test allows fewer than 40.
+
+### Planted faults for draft lifetime
+
+Each change below was applied separately to production code and restored byte for byte. Each focused Vitest run exited 1 with an assertion failure. The middle column gives the title fragment for `-t` in [media](../../packages/pds/test/member-media.test.ts), [publication](../../packages/pds/test/member-publish.test.ts) or [recovery](../../packages/pds/test/member-recovery.test.ts).
+
+| Planted fault                                             | Test title fragment                     | Assertion that failed                                                                                          |
+| --------------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Keep a draft one millisecond too long                     | collects an unpublished picture         | At expiry the collector reports one deletion.                                                                  |
+| Expire one millisecond early                              | collects an unpublished picture         | One millisecond before expiry there are zero deletions and no bucket delete.                                   |
+| Lose the reference instead of protecting a published file | keeps a picture published just before   | At the old deadline the collector reports zero deletions.                                                      |
+| End withdrawal grace one millisecond early                | keeps full grace after withdrawal       | One millisecond before 48 hours the collector reports zero deletions.                                          |
+| Forget the first reference                                | keeps full grace after withdrawal       | Restaging after withdrawal and eviction protects the file through one day plus 48 hours minus one millisecond. |
+| Treat unknown pre-upgrade history as unused               | migrates unknown file history           | Renewal preserves a one-day stage and a three-day file deadline.                                               |
+| Use the earliest stage for a shared file                  | renews the full draft lifetime          | Both stages report the later expiry as the file deadline.                                                      |
+| Let a stage outlive its file by a millisecond             | exact deadline with publication first   | Publication at the file deadline returns `MediaStageExpired`.                                                  |
+| Accept a stage at its exact expiry                        | exact deadline with publication first   | The transaction returns `MediaStageExpired` before collection.                                                 |
+| Skip the second file lookup after collection              | exact deadline with collection first    | Publication returns `MediaNotFound` after collection during verification.                                      |
+| Let an old claim win after renewal and publication        | rejects a stale draft claim             | The old inventory entry cannot be claimed.                                                                     |
+| Set the upload alarm a millisecond late                   | wakes at the first draft deadline       | The alarm equals the one-hour deadline exactly.                                                                |
+| Reschedule an empty account every second                  | wakes at the first draft deadline       | The next alarm after deletion is 24 hours away.                                                                |
+| Leave the rest of a backlog for the next day              | drains a stopped account                | The next turn is scheduled within one second.                                                                  |
+| Increase the batch size by one                            | drains a stopped account                | Two of three stages remain after the first turn with a limit of one.                                           |
+| Ignore a pending claim after eviction                     | finishes a claimed draft after eviction | The bucket no longer contains the exact key after the alarm.                                                   |
+| Add deleted bytes to the charge                           | drains a stopped account                | All four usage counters return to zero.                                                                        |
+| Keep the object charge after deletion                     | drains a stopped account                | The object count falls from three to two after the first turn.                                                 |
+| Accept 3,599 seconds                                      | rejects invalid draft seconds           | Snapshot validation throws `Invalid member media limit`.                                                       |
+| Leave the lifetime out of the proof                       | rejects invalid draft seconds           | A Worker with 3,601 seconds and an account with 3,600 return HTTP 503.                                         |
+| Apply an implicit one-hour lifetime                       | keeps the daily alarm and original      | Omission preserves the 24-hour stage and 72-hour file deadline.                                                |
+| Initialize restored files as unused                       | records signed references for both      | Both the existing draft and the newly restored file have a stored reference history.                           |
+| Skip scheduling when resuming                             | waits while paused and wakes            | After four days paused the next alarm is one second away.                                                      |
+| Retain a superseded wake after renewal                    | renews the full draft lifetime          | The alarm matches the earliest remaining stage expiry.                                                         |
+| Leave the old wake after publication                      | keeps a picture published just before   | With the only stage consumed, the next alarm is later than its old deadline.                                   |
+
+### Offline checks for draft lifetime
+
+The base is PR 29 at `6dd2ef2`, 88 commits ahead of Cirrus PDS 0.20.2 at `758b7bd8b8df0791cbfca164e264b5eed9822e53`. Node 26.15.1 and pnpm 11.24.0 produced a PDS entry with SHA-256 `b9d247867fc052a16375d1dea67c17f5d77ef0a56264b26a7cc2ac7748555160`. The built declaration exposes `maxDraftSeconds?: number`.
+
+Ran serially with `CI=true npm_config_offline=true pnpm_config_offline=true pnpm_config_workspace_concurrency=1 VITEST_MAX_WORKERS=1 WRANGLER_SEND_METRICS=false`, temporary npm and Wrangler directories, a Node preload refusing external HTTP fetches and a macOS sandbox restricting outbound connections to loopback and local sockets.
+
+| Check                                                                                                                                       | Exit | Result                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ---: | ---------------------------------------------------------------- |
+| `pnpm build`                                                                                                                                |    0 | Workspace build                                                  |
+| `pnpm check`                                                                                                                                |    0 | Package validation                                               |
+| `pnpm test`                                                                                                                                 |    0 | 1,342 passed, including 742 PDS and 172 PDS CLI tests            |
+| `pnpm --dir packages/pds exec vitest run test/member-media.test.ts test/member-publish.test.ts test/member-recovery.test.ts --maxWorkers=1` |    0 | 183 passed                                                       |
+| `pnpm knip`                                                                                                                                 |    0 | Existing Vite ignore hint and Node deprecation warning           |
+| `pnpm --dir packages/pds exec tsc --noEmit --pretty false`                                                                                  |    2 | Eight existing source diagnostics                                |
+| `pnpm --dir packages/pds exec tsc --noEmit -p test --pretty false`                                                                          |    2 | 44 existing test diagnostics                                     |
+| `diff -u` for each compiler log                                                                                                             |    0 | Both identical to the logs taken before changing production code |
+| `pnpm exec prettier --check` on all 13 changed paths                                                                                        |    0 | Code, fixtures, tests, changeset and documentation               |
+| `git diff --check`                                                                                                                          |    0 | No whitespace errors                                             |
+
+The workspace tests logged 230 workerd exceptions, including deliberate RPC refusals and failed SQL reads, and the existing RPC disposal warning. Vitest reported no unhandled errors. Tests used synthetic accounts, fake clocks, local object eviction and fixture storage. No browser, end-to-end suite, external service, real installation, hosted alarm timing or live bucket was checked. No Dwelling file or consumer pin changed.

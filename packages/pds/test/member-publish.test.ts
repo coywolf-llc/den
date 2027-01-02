@@ -429,6 +429,109 @@ it("survives a lost commit answer and the same create after restart", async () =
 	);
 });
 
+function draftMember(i: number, bucket = env.BLOBS!) {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	return mediaMember(rows[i]!, bucket, 32);
+}
+
+it("keeps a picture published just before the draft deadline through collection", async () => {
+	const a = draftMember(0);
+	const end = Date.now() + 3_600_000;
+	const blob = await (await publisher(a)).upload();
+	vi.setSystemTime(end - 1);
+	await success(await (await publisher(a)).create(now(), blob));
+	const next = await runInDurableObject(account(a), async (_, ctx) =>
+		ctx.storage.getAlarm(),
+	);
+	vi.setSystemTime(end);
+	expect((await collectMemberMedia(a)).deleted).toBe(0);
+	expect(next).toBeGreaterThan(end);
+	expect((await snapshot(a)).files).toMatchObject([
+		{ everReferenced: 1, due: null },
+	]);
+	vi.setSystemTime(end + 4 * day);
+	expect((await collectMemberMedia(a)).deleted).toBe(0);
+	expect((await readMemberPicture(a, blob.ref.$link, allow))?.bytes).toEqual(
+		png,
+	);
+});
+
+it("keeps full grace after withdrawal and never shortens a restaged publication", async () => {
+	const a = draftMember(1);
+	const first = await publisher(a);
+	const key = now();
+	const blob = await first.upload();
+	await success(await first.create(key, blob));
+	vi.setSystemTime(Date.now() + 1000);
+	await success(await first.remove(key));
+	const withdrawn = Date.now();
+	await evictDurableObject(account(a));
+	vi.setSystemTime(withdrawn + 2 * day - 1);
+	expect((await collectMemberMedia(a)).deleted).toBe(0);
+	expect((await snapshot(a)).files[0]!.due).toBe(withdrawn + 2 * day);
+	await (await publisher(a)).upload();
+	const end = Date.now() + 3 * day;
+	vi.setSystemTime(end - 1);
+	expect((await collectMemberMedia(a)).deleted).toBe(0);
+	vi.setSystemTime(end);
+	expect((await collectMemberMedia(a)).deleted).toBe(1);
+	// Identical bytes uploaded after confirmed deletion are a new incarnation.
+	await (await publisher(a)).upload();
+	vi.setSystemTime(end + 3_600_000);
+	expect((await collectMemberMedia(a)).deleted).toBe(1);
+});
+
+it.each(["publication", "collection"])(
+	"rechecks a draft at the exact deadline with %s first",
+	async (first) => {
+		const { storage, get } = observe();
+		const a = draftMember(first === "publication" ? 2 : 3, storage);
+		const end = Date.now() + 3_600_000;
+		const blob = await (await publisher(a)).upload();
+		vi.setSystemTime(end - 1);
+		const { create } = await publisher(a);
+		// Verification began with a valid stage. Race the final synchronous
+		// commit against collection at exactly the exclusive end.
+		let deleted: number | undefined;
+		get.mockImplementationOnce(async (key) => {
+			const bytes = await env.BLOBS!.get(key);
+			vi.setSystemTime(end);
+			if (first === "collection")
+				deleted = (await collectMemberMedia(a)).deleted;
+			return bytes;
+		});
+		await error(
+			await create(now(), blob),
+			first === "collection" ? "MediaNotFound" : "MediaStageExpired",
+		);
+		if (first === "publication")
+			deleted = (await collectMemberMedia(a)).deleted;
+		expect(deleted).toBe(1);
+		expect(await snapshot(a)).toMatchObject({
+			refs: [],
+			events: [],
+			files: [],
+			stages: [],
+		});
+	},
+);
+
+it("rejects a stale draft claim after renewal and publication win", async () => {
+	const a = draftMember(4);
+	await (await publisher(a)).upload();
+	vi.setSystemTime(Date.now() + 3_600_000);
+	using ledger = await mediaStore(await bindMember(a));
+	const [file] = await ledger.inventory();
+	expect(file).toBeDefined();
+	const client = await publisher(a);
+	const blob = await client.upload();
+	await success(await client.create(now(), blob));
+	expect(await ledger.claim(file!)).toBe(false);
+	expect((await readMemberPicture(a, blob.ref.$link, allow))?.bytes).toEqual(
+		png,
+	);
+});
+
 it("distinguishes an expired stage from a file never uploaded", async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	const a = member(7);

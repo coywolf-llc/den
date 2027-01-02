@@ -2,14 +2,15 @@ import { initializeActivity } from "./member-activity";
 import { RpcTarget } from "cloudflare:workers";
 import { permissionsFor } from "@coywolf/den-oauth-provider";
 import {
+	grace,
 	mediaQuota,
+	stageLifetime,
 	type MediaFile,
 	type MediaQuota,
 	type MemberMedia,
 } from "./member-media-storage";
 
-const day = 86_400_000;
-export const grace = 2 * day;
+export { grace };
 export const mediaDeadlineMs = 10_000;
 // Allow five seconds beyond the Worker deadline for an in-flight PUT.
 // Expiring this window releases only the writer, never the charge.
@@ -92,6 +93,12 @@ export function initializeMedia(
 			sql.exec(
 				"ALTER TABLE member_media ADD COLUMN retired INTEGER NOT NULL DEFAULT 0",
 			);
+		// NULL means the history of this incarnation is unknown. Only a
+		// fresh upload reservation can establish that it has never been named.
+		if (!columns("member_file").has("everReferenced"))
+			sql.exec(
+				"ALTER TABLE member_file ADD COLUMN everReferenced INTEGER CHECK(everReferenced IN (0,1))",
+			);
 		const refs = columns("record_blob");
 		if (!refs.has("issue"))
 			sql.exec("ALTER TABLE record_blob ADD COLUMN issue TEXT");
@@ -110,6 +117,11 @@ export function initializeMedia(
 		sql.exec(`
 			CREATE INDEX IF NOT EXISTS member_public ON record_blob(blobCid) WHERE visible=1;
 			CREATE INDEX IF NOT EXISTS member_record_cid ON record_blob(recordCid);
+			-- Both signed publication and private import insert references.
+			-- The fact survives removal of the last reference, even on reset.
+			CREATE TRIGGER IF NOT EXISTS member_first_reference AFTER INSERT ON record_blob BEGIN
+				UPDATE member_file SET everReferenced=1 WHERE cid=NEW.blobCid AND everReferenced IS NOT 1;
+			END;
 			CREATE TRIGGER IF NOT EXISTS member_old_writer AFTER UPDATE OF phase ON member_media
 			WHEN NEW.phase='ready' AND NEW.generation<>NEW.indexedGeneration BEGIN
 				UPDATE member_media SET phase='closed' WHERE id=1;
@@ -213,6 +225,56 @@ const eligible = `protected=0 AND writeUntil<=?
 	AND NOT EXISTS(SELECT 1 FROM member_stage WHERE member_stage.cid=member_file.cid)
 	AND NOT EXISTS(SELECT 1 FROM record_blob WHERE blobCid=member_file.cid)`;
 
+const ready = `SELECT 1 FROM member_media m JOIN repo_state r ON m.id=r.id
+	WHERE m.id=1 AND r.active=1 AND m.retired=0 AND m.phase='ready' AND m.indexedHead IS r.root_cid AND m.indexedGeneration=m.generation`;
+
+// Look only as far as the next regular cleanup. Match both kinds of work
+// inventory can do, including a claim left behind by a stopped collector.
+// CROSS JOIN starts at the few stages. SQLite would otherwise read every
+// picture of the account, and this runs after each upload and publication.
+export function nextMediaAlarm(
+	sql: SqlStorage,
+	cleanup: number,
+	failed = false,
+) {
+	if (!sql.exec(ready).toArray().length) return cleanup;
+	const now = Date.now();
+	const retry = now + (failed ? 60_000 : 1000);
+	// Stop at the first expired draft instead of recounting an entire
+	// backlog after every batch.
+	if (
+		sql
+			.exec(
+				`SELECT 1 FROM member_stage CROSS JOIN member_file USING(cid)
+		WHERE expires<=? AND writeUntil<=? AND (state='ready' OR (state='writing' AND due<=?))
+		LIMIT 1`,
+				now,
+				now,
+				now,
+			)
+			.toArray().length
+	)
+		return retry;
+	const { next } = sql
+		.exec<{ next: number | null }>(
+			`SELECT min(at) AS next FROM (
+			SELECT max(expires,writeUntil,CASE WHEN state='writing' THEN due ELSE 0 END) AS at
+			FROM member_stage CROSS JOIN member_file USING(cid)
+			WHERE expires<=? AND state IN ('writing','ready')
+			UNION ALL
+			SELECT max(writeUntil,CASE WHEN state='deleting' THEN 0 ELSE due END)
+			FROM member_file WHERE ${eligible}
+		)`,
+			cleanup,
+			cleanup,
+			cleanup,
+		)
+		.one();
+	return next !== null && next <= now
+		? retry
+		: Math.min(cleanup, next ?? cleanup);
+}
+
 // Only the confirmed Worker can acquire this facet. All decisions are local,
 // synchronous SQLite operations. No bucket binding or file bytes cross RPC.
 export class MemberMediaStore extends RpcTarget {
@@ -220,23 +282,23 @@ export class MemberMediaStore extends RpcTarget {
 	readonly #sql: SqlStorage;
 	readonly #did: string;
 	readonly #config: MemberMedia;
-	constructor(storage: DurableObjectStorage, did: string, config: MemberMedia) {
+	readonly #schedule?: () => Promise<void>;
+	constructor(
+		storage: DurableObjectStorage,
+		did: string,
+		config: MemberMedia,
+		schedule?: () => Promise<void>,
+	) {
 		super();
 		this.#storage = storage;
 		this.#sql = storage.sql;
 		this.#did = did;
 		this.#config = config;
+		this.#schedule = schedule;
 	}
 
 	#ready() {
-		return (
-			this.#sql
-				.exec(
-					`SELECT 1 FROM member_media m JOIN repo_state r ON m.id=r.id
-			WHERE m.id=1 AND r.active=1 AND m.retired=0 AND m.phase='ready' AND m.indexedHead IS r.root_cid AND m.indexedGeneration=m.generation`,
-				)
-				.toArray().length === 1
-		);
+		return this.#sql.exec(ready).toArray().length === 1;
 	}
 
 	authority(grant: MediaGrant): Failure | null {
@@ -283,8 +345,12 @@ export class MemberMediaStore extends RpcTarget {
 		return null;
 	}
 
-	reserve(grant: MediaGrant, picture: Picture, quota: MediaQuota): Reservation {
-		return this.#storage.transactionSync((): Reservation => {
+	async reserve(
+		grant: MediaGrant,
+		picture: Picture,
+		quota: MediaQuota,
+	): Promise<Reservation> {
+		const result = this.#storage.transactionSync((): Reservation => {
 			const { cid, size, mime, intent } = picture;
 			const error = this.check(grant, mime);
 			if (error) return { error };
@@ -333,16 +399,20 @@ export class MemberMediaStore extends RpcTarget {
 			if (!charged.length) return { error: "MediaQuota" };
 			const incarnation = crypto.randomUUID();
 			this.#sql.exec(
-				"INSERT INTO member_file(cid,incarnation,size,mime,state,writeUntil) VALUES(?,?,?,?,'writing',?)",
+				"INSERT INTO member_file(cid,incarnation,size,mime,state,writeUntil,everReferenced) VALUES(?,?,?,?,'writing',?,0)",
 				cid,
 				incarnation,
 				size,
 				mime,
 				Date.now() + writeWindow,
 			);
-			this.#stage(picture);
+			this.#stage(picture, 0);
 			return { file: { cid, size, mime, incarnation }, write: true };
 		});
+		// An interrupted PUT may never reach settlement.
+		if (this.#schedule && "write" in result && result.write)
+			await this.#schedule();
+		return result;
 	}
 
 	#otherWriter(cid: string) {
@@ -403,8 +473,11 @@ export class MemberMediaStore extends RpcTarget {
 		return n < this.#config.limits.maxStages ? null : "MediaQuota";
 	}
 
-	#stage({ intent, cid }: Picture) {
-		const expires = Date.now() + day;
+	#stage({ intent, cid }: Picture, everReferenced: number | null) {
+		const seconds =
+			everReferenced === 0 ? this.#config.limits.maxDraftSeconds : undefined;
+		const expires =
+			Date.now() + (seconds === undefined ? stageLifetime : seconds * 1000);
 		this.#sql.exec(
 			`INSERT INTO member_stage(intent,cid,expires) VALUES(?,?,?)
 			ON CONFLICT(intent) DO UPDATE SET expires=excluded.expires`,
@@ -412,37 +485,48 @@ export class MemberMediaStore extends RpcTarget {
 			cid,
 			expires,
 		);
-		this.#sql.exec(
-			"UPDATE member_file SET due=max(coalesce(due,0),?) WHERE cid=?",
-			expires + grace,
-			cid,
-		);
+		if (seconds === undefined)
+			this.#sql.exec(
+				"UPDATE member_file SET due=max(coalesce(due,0),?) WHERE cid=?",
+				expires + grace,
+				cid,
+			);
+		else
+			this.#sql.exec(
+				"UPDATE member_file SET due=(SELECT max(expires) FROM member_stage WHERE cid=?) WHERE cid=?",
+				cid,
+				cid,
+			);
 	}
 
 	// A successful PUT or an exact read of the sole immutable incarnation
 	// settles physical storage even if the authorizing grant just ended.
-	settle(grant: MediaGrant, file: MediaFile, intent: string): Failure | null {
-		return this.#storage.transactionSync(() => {
+	async settle(
+		grant: MediaGrant,
+		file: MediaFile,
+		intent: string,
+	): Promise<Failure | null> {
+		const result = this.#storage.transactionSync((): Failure | null => {
 			// A PUT begun before deactivation may finish during the pause.
 			// Keep it private and charged until the next active retry.
 			if (!this.#ready()) return "MediaClosed";
 			const { cid, incarnation, mime } = file;
-			if (
-				!this.#sql
-					.exec(
-						`UPDATE member_file SET state='ready',writeUntil=0
-				WHERE cid=? AND incarnation=? AND state IN ('writing','ready') RETURNING 1`,
-						cid,
-						incarnation,
-					)
-					.toArray().length
-			)
-				return "MediaBusy";
+			const [current] = this.#sql
+				.exec<{ everReferenced: number | null }>(
+					`UPDATE member_file SET state='ready',writeUntil=0
+				WHERE cid=? AND incarnation=? AND state IN ('writing','ready') RETURNING everReferenced`,
+					cid,
+					incarnation,
+				)
+				.toArray();
+			if (!current) return "MediaBusy";
 			const error = this.check(grant, mime) ?? this.#checkStage(intent, cid);
 			if (error) return error;
-			this.#stage({ ...file, intent });
+			this.#stage({ ...file, intent }, current.everReferenced);
 			return null;
 		});
+		if (this.#schedule && result === null) await this.#schedule();
+		return result;
 	}
 
 	publicFile(cid: string) {

@@ -10,7 +10,11 @@ import {
 	type MemberEnv,
 } from "./account-routing";
 import { pictureCid, type MemberMedia } from "./member-media-storage";
-import { mediaDeadlineMs, isPictureCid } from "./member-media-store";
+import {
+	mediaDeadlineMs,
+	isPictureCid,
+	type MemberMediaStore,
+} from "./member-media-store";
 import { pictureType } from "./member-picture";
 
 const uploadStatus = {
@@ -185,28 +189,36 @@ export function collectMemberMedia(member: MemberEnv) {
 	return bounded(async (signal) => {
 		const env = await bindMember(member);
 		if (!env.MEDIA) throw new Error("Member media unavailable");
-		const { storage } = env.MEDIA;
 		using store = await mediaStore(env);
-		signal.throwIfAborted();
-		const inventory = await store.inventory();
-		let deleted = 0,
-			failed = 0;
-		for (const file of inventory) {
-			signal.throwIfAborted();
-			try {
-				// Only the account ledger authorizes an idempotent delete.
-				if (!(await store.claim(file))) continue;
-				signal.throwIfAborted();
-				await storage.delete(file);
-				signal.throwIfAborted();
-				if (await store.deleted(file)) deleted++;
-			} catch {
-				signal.throwIfAborted();
-				failed++;
-			}
-		}
-		return { deleted, failed };
+		return await collectMediaBatch(store, env.MEDIA.storage, signal);
 	});
+}
+
+// The account alarm uses its local ledger. A host turn uses the confirmed
+// RPC facet. Both must claim and confirm the same exact incarnation.
+export async function collectMediaBatch(
+	store: MemberMediaStore | Awaited<ReturnType<typeof mediaStore>>,
+	storage: MemberMedia["storage"],
+	signal: AbortSignal,
+) {
+	signal.throwIfAborted();
+	const inventory = await store.inventory();
+	let deleted = 0,
+		failed = 0;
+	for (const file of inventory) {
+		signal.throwIfAborted();
+		try {
+			if (!(await store.claim(file))) continue;
+			signal.throwIfAborted();
+			await storage.delete(file);
+			signal.throwIfAborted();
+			if (await store.deleted(file)) deleted++;
+		} catch {
+			signal.throwIfAborted();
+			failed++;
+		}
+	}
+	return { deleted, failed };
 }
 
 const writeStatus = {

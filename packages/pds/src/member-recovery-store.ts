@@ -253,7 +253,7 @@ export class RecoveryStore extends RpcTarget {
 				.one();
 			const incarnation = crypto.randomUUID();
 			this.#sql.exec(
-				"INSERT INTO member_file(cid,incarnation,size,mime,state) VALUES(?,?,?,?,'writing')",
+				"INSERT INTO member_file(cid,incarnation,size,mime,state,everReferenced) VALUES(?,?,?,?,'writing',1)",
 				cid,
 				incarnation,
 				size,
